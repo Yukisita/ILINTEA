@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=raffle-reveal-motion">
-  <script type="module" src="/app.js?v=raffle-reveal-motion"></script>
+  <link rel="stylesheet" href="/app.css?v=raffle-settings-layout">
+  <script type="module" src="/app.js?v=raffle-settings-layout"></script>
 </head>
 <body>
   <header class="navbar">
@@ -63,14 +63,13 @@
               <form id="raffle-form" data-i18n-aria-label="raffle.settings">
                 <button id="raffle-pick-file" type="button" data-i18n="raffle.chooseFile"></button>
                 <input id="raffle-file" type="file" accept=".csv,text/csv" hidden>
-                <p id="raffle-file-name" class="raffle-file-name" role="status" hidden></p>
+                <p id="raffle-roster-summary" class="raffle-roster-summary" role="status" hidden></p>
                 <p id="raffle-config-status" class="muted" role="status" hidden></p>
-                <section id="raffle-review" class="raffle-review" aria-labelledby="raffle-review-count" hidden>
-                  <p id="raffle-review-count"></p>
+                <section id="raffle-review" class="raffle-review" aria-labelledby="raffle-roster-summary" hidden>
                   <p id="raffle-duplicate-count" class="muted" hidden></p>
                   <ol id="raffle-candidates" tabindex="0"></ol>
                 </section>
-                <div class="field-row">
+                <div class="raffle-winner-count-row">
                   <label for="raffle-winner-count" data-i18n="raffle.winnerCount"></label>
                   <input id="raffle-winner-count" type="number" min="1" max="2147483647" step="1" value="1" required>
                 </div>

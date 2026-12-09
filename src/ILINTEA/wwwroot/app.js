@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-result-label';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-settings-layout';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -9,7 +9,7 @@ import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=raffle-overflow';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-reveal-motion';
-import { createRaffleSettings } from '/raffle-settings.js?v=refactor';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-settings-layout';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));

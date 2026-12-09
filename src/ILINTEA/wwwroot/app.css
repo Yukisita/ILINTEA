@@ -193,7 +193,10 @@ body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 #program-stage { pointer-events: none; user-select: none; }
 
 #raffle-form p { margin: 6px 0; }
-.raffle-file-name { font-size: 14px; overflow-wrap: anywhere; }
+.raffle-roster-summary { font-size: 14px; overflow-wrap: anywhere; }
+.raffle-winner-count-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px;
+}
 .raffle-review ol {
   font-size: 14px; line-height: 1.5; max-height: calc(7.5em + 2px);
   margin-block: 8px; padding: 0 8px 0 2.5em; overflow-y: auto;

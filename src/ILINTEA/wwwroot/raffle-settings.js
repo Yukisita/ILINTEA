@@ -47,7 +47,6 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         }
         $('raffle-review').hidden = !preview;
         if (!preview) return;
-        showMessage('raffle-review-count', t('raffle.reviewCount', { count: preview.names.length }));
         showMessage('raffle-duplicate-count', preview.duplicates ? t('raffle.duplicates', { count: preview.duplicates }) : '');
     }
 
@@ -61,7 +60,8 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         $('raffle-pick-file').disabled = !editable;
         count.disabled = !editable || !raffle;
         showMessage('raffle-config-status', isLocked(selection) ? t('raffle.configLocked') : '');
-        showMessage('raffle-file-name', name ? t('raffle.loadedFile', { name }) : '');
+        showMessage('raffle-roster-summary', name && raffle
+            ? t('raffle.rosterSummary', { name, count: raffle.candidateCount }) : '');
         showMessage('raffle-count-warning', raffle && raffle.winnerCount > raffle.candidateCount
             ? t('raffle.countExceedsCandidates', { count: raffle.effectiveWinnerCount }) : '');
         showMessage('raffle-config-error', error);
