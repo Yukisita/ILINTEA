@@ -44,7 +44,7 @@ export function createAutoFitter() {
                 element.kind === 'text' || raffle ? element.text : null,
                 element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
                 raffle?.characters?.length ? raffle.rosterId : null,
-                raffle?.hintRanges]);
+                raffle?.hintRanges, raffle?.revealed]);
             let result = cache.get(node);
             if (result?.key !== key) {
                 result = { key, ...(enabled || element.kind === 'text'
@@ -53,6 +53,7 @@ export function createAutoFitter() {
                 cache.set(node, result);
             }
             node.style.fontSize = `${result.size}px`;
+            node.classList.toggle('raffle-result-scroll', result.scroll === true);
             if (element.kind === 'text') node.firstElementChild.firstElementChild.style.transform = `translateY(${result.offset}px)`;
         }
     };
@@ -124,7 +125,11 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
             });
         };
         // Every nonempty line has a line-height of at least 1 in these element styles.
-        const size = automatic ? fittedFontSize(element.height, fits, raffle ? 1 : minimumFontSize) : element.fontSize;
+        const minimum = raffle ? 1 : minimumFontSize;
+        if (automatic && raffle?.revealed && !fits(minimum)) {
+            return { size: minimumFontSize, offset: 0, scroll: true };
+        }
+        const size = automatic ? fittedFontSize(element.height, fits, minimum) : element.fontSize;
         probe.style.fontSize = `${size}px`;
         const offset = textBody && textBody.getBoundingClientRect().height <= height ? glyphCenterOffset(textBody) : 0;
         return { size, offset };

@@ -197,6 +197,7 @@ export function createRaffleDisplay(content, buttonBox, {
             characters: reducedMotion ? null : snapshot?.characters,
             rosterId: snapshot?.rosterId,
             winnerCount: snapshot?.effectiveWinnerCount,
+            revealed: snapshot?.phase === 'revealed',
             animateReveal
         };
     };

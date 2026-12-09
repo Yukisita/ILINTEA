@@ -210,7 +210,8 @@ body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
   display: flex; flex-direction: column; justify-content: safe center;
 }
 .element-raffle.auto-fit .element-content { overflow: clip; }
-.viewer .element-raffle:not(.auto-fit) .element-content { overflow: auto; }
+.viewer .element-raffle:not(.auto-fit) .element-content,
+.element-raffle.auto-fit.raffle-result-scroll .element-content { overflow: auto; }
 .element-raffle .text-body { margin: 0; }
 .element-raffle .text-body:has(.raffle-reveal-hint) { line-height: 1.52; padding-bottom: .1em; }
 .raffle-stopped-character, .raffle-reveal-hint { display: inline-block; line-height: normal; transform-origin: top left; }

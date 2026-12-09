@@ -7,8 +7,8 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=raffle-overflow';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-next-guard';
+import { createAutoFitter } from '/auto-fit.js?v=raffle-result-scroll';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-result-scroll';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-settings-layout';
 
 await initializeI18n();
@@ -435,6 +435,11 @@ function renderAlarmElement(node, element, editable) {
 function renderRaffleElement(node, element) {
     const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden);
     autoFitter.fit(node, { ...element, text: raffle.text }, { locale, raffle });
+    if (viewer) {
+        const content = node.firstElementChild;
+        if (node.classList.contains('raffle-result-scroll')) content.tabIndex = 0;
+        else content.removeAttribute('tabindex');
+    }
     raffle.animateReveal?.();
 }
 
