@@ -2,6 +2,7 @@ const actionForPhase = { ready: 'start', stopped: 'reveal', revealed: 'next' };
 const initialIntervalMs = 125;
 const finalIntervalMs = 445;
 const revealMoveMs = 420;
+const revealFadeMs = 600;
 
 export function createRaffleDisplay(content, buttonBox, {
     interactive, editable, t, send, notify, onPresentationChange, now = () => performance.now()
@@ -18,6 +19,7 @@ export function createRaffleDisplay(content, buttonBox, {
     let connection = false;
     let busy = false;
     let timer;
+    let nextDrawTimer;
     let shuffleStartedAt;
     let lastCharacterAt;
     let pendingStop;
@@ -27,7 +29,8 @@ export function createRaffleDisplay(content, buttonBox, {
     function updateButton() {
         const phase = snapshot?.phase;
         action.hidden = !snapshot && !editable;
-        action.disabled = !interactive || !connection || busy || !snapshot || phase === 'shuffling';
+        action.disabled = !interactive || !connection || busy || !snapshot || phase === 'shuffling' ||
+            nextDrawTimer !== undefined;
         action.textContent = t(phase === 'shuffling' ? 'raffle.phase.shuffling'
             : `raffle.${actionForPhase[phase] ?? 'start'}`);
     }
@@ -88,6 +91,7 @@ export function createRaffleDisplay(content, buttonBox, {
         if (origins.length !== hints.length) return;
         return () => {
             text.style.setProperty('--raffle-reveal-delay', `${revealMoveMs}ms`);
+            text.style.setProperty('--raffle-reveal-fade', `${revealFadeMs}ms`);
             // The caller fits the full names before we measure their destinations.
             for (const [index, hint] of hints.entries()) {
                 const origin = origins[index];
@@ -112,13 +116,26 @@ export function createRaffleDisplay(content, buttonBox, {
     });
 
     function present(next, show, reducedMotion) {
-        const changed = next?.id !== snapshot?.id || show !== visible;
+        const stateChanged = next?.id !== snapshot?.id;
+        const changed = stateChanged || show !== visible;
         const revealing = visible && show && snapshot?.phase === 'stopped' && next?.phase === 'revealed' &&
             snapshot.drawId === next.drawId;
         const continuing = visible && show && !reducedMotion && timer !== undefined &&
             snapshot?.phase === 'ready' && next?.phase === 'shuffling' &&
             snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount;
         if (next?.phase === 'shuffling' && next.id !== snapshot?.id) shuffleStartedAt = now();
+        if (stateChanged) {
+            clearTimeout(nextDrawTimer);
+            nextDrawTimer = undefined;
+            // A second click on the same button must not clear the just-revealed result.
+            if (interactive && next?.phase === 'revealed' && snapshot?.drawId === next.drawId &&
+                (snapshot?.phase === 'stopped' || snapshot?.phase === 'shuffling')) {
+                nextDrawTimer = setTimeout(() => {
+                    nextDrawTimer = undefined;
+                    updateButton();
+                }, revealMoveMs + revealFadeMs);
+            }
+        }
         snapshot = next;
         visible = show;
         updateButton();
@@ -128,6 +145,7 @@ export function createRaffleDisplay(content, buttonBox, {
             timer = undefined;
             lastCharacterAt = undefined;
             text.style.removeProperty('--raffle-reveal-delay');
+            text.style.removeProperty('--raffle-reveal-fade');
             textSample = snapshot?.labels?.join('\n') ??
                 (snapshot ? Array(snapshot.effectiveWinnerCount).fill('…').join('\n') : '');
             if (revealing && !reducedMotion && snapshot.hintRanges?.length === snapshot.labels?.length &&

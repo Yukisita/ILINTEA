@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRaffleDisplay } from '../src/ILINTEA/wwwroot/raffle.js';
 
-test('raffle presentation handles early results and later actions from another screen', t => {
+test('raffle presentation handles delayed results, other screens and repeated clicks', async t => {
     const createNode = () => ({
         isConnected: true,
         style: { removeProperty() {} },
         append() {},
         replaceChildren(fragment) { this.textContent = fragment.textContent; },
-        addEventListener() {},
+        addEventListener(type, listener) { this[type] = listener; },
         setAttribute() {}
     });
     globalThis.document = {
@@ -43,11 +43,11 @@ test('raffle presentation handles early results and later actions from another s
         time = to;
     }
 
-    function createScreen() {
+    function createScreen(send) {
         let text, button, changes = 0;
         const display = createRaffleDisplay({ isConnected: true, append: node => { text = node; } },
             { append: node => { button = node; } }, {
-                interactive: true, t: key => key, now: () => time,
+                interactive: true, t: key => key, now: () => time, send,
                 onPresentationChange: () => { changes++; }
             });
         return { display, text, button, changes: () => changes };
@@ -106,4 +106,23 @@ test('raffle presentation handles early results and later actions from another s
     first.display(stopped, true, true);
     assert.equal(first.text.textContent, 'B');
     assert.equal(first.button.disabled, false);
+
+    const actions = [];
+    const operator = createScreen(async (_id, action) => {
+        actions.push(action);
+        if (action === 'reveal') operator.display(revealed, true, true);
+    });
+    operator.display(stopped, true, true);
+    await operator.button.click();
+    assert.equal(operator.button.textContent, 'raffle.next');
+    assert.equal(operator.button.disabled, true);
+    await operator.button.click();
+    assert.deepEqual(actions, ['reveal']);
+
+    advance(5919);
+    assert.equal(operator.button.disabled, true);
+    advance(5920);
+    assert.equal(operator.button.disabled, false);
+    await operator.button.click();
+    assert.deepEqual(actions, ['reveal', 'next']);
 });

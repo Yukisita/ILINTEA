@@ -214,7 +214,7 @@ body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 .element-raffle .text-body { margin: 0; }
 .element-raffle .text-body:has(.raffle-reveal-hint) { line-height: 1.52; padding-bottom: .1em; }
 .raffle-stopped-character, .raffle-reveal-hint { display: inline-block; line-height: normal; transform-origin: top left; }
-.raffle-reveal-rest { animation: raffle-reveal-rest .6s ease-out var(--raffle-reveal-delay, 0s) both; }
+.raffle-reveal-rest { animation: raffle-reveal-rest var(--raffle-reveal-fade, .6s) ease-out var(--raffle-reveal-delay, 0s) both; }
 .raffle-reveal-hint {
   text-decoration-line: underline;
   text-underline-position: under;

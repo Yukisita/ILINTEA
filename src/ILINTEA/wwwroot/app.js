@@ -8,7 +8,7 @@ import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/d
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=raffle-overflow';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-reveal-motion';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-next-guard';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-settings-layout';
 
 await initializeI18n();
