@@ -1,0 +1,93 @@
+using System.Security.Cryptography;
+
+namespace ILINTEA;
+
+// Accessed under the BoardStore lock. Only the public snapshot is broadcast.
+internal sealed class Raffle
+{
+    private RaffleCsv? roster;
+    private (string[] Winners, RaffleHintRange[] HintRanges)? result;
+    public RaffleSnapshot? Snapshot { get; private set; }
+    public string? FileName => roster?.FileName;
+
+    public bool Configure(Guid? expectedId, RaffleCsv? newRoster, int? requestedCount)
+    {
+        var candidates = newRoster ?? roster;
+        var winnerCount = requestedCount ?? Snapshot?.WinnerCount ?? 1;
+        if (Snapshot?.Id != expectedId || Snapshot?.Phase is "shuffling" or "stopped" ||
+            candidates is null || winnerCount < 1)
+            return false;
+
+        var rosterId = newRoster is null ? Snapshot!.RosterId : Guid.NewGuid();
+        roster = candidates;
+        Reset(winnerCount, rosterId);
+        return true;
+    }
+
+    public TimeSpan? Control(Guid id, string action, DateTimeOffset now)
+    {
+        if (Snapshot is not { } current || current.Id != id) return null;
+
+        switch (current.Phase, action)
+        {
+            case ("revealed", "next"):
+                Reset(current.WinnerCount, current.RosterId);
+                return TimeSpan.Zero;
+            case ("ready", "start"):
+                var delay = TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(2700, 3301));
+                var drawId = Guid.NewGuid();
+                Snapshot = current with
+                {
+                    Id = drawId, DrawId = drawId, Phase = "shuffling",
+                    StartsAt = now.ToUnixTimeMilliseconds(),
+                    StopsAt = (now + delay).ToUnixTimeMilliseconds()
+                };
+                return delay;
+            case ("stopped", "reveal") when result is { } draw:
+                Snapshot = current with
+                {
+                    Id = Guid.NewGuid(), Phase = "revealed",
+                    Labels = draw.Winners, HintRanges = draw.HintRanges
+                };
+                return TimeSpan.Zero;
+            default:
+                return null;
+        }
+    }
+
+    private void Reset(int winnerCount, Guid rosterId)
+    {
+        result = null;
+        Snapshot = new(Guid.NewGuid(), "ready", roster!.Entries.Length, winnerCount,
+            Characters: roster.Characters, RosterId: rosterId);
+    }
+
+    public bool Finish(Guid id)
+    {
+        if (Snapshot is not { Phase: "shuffling" } current || current.Id != id) return false;
+
+        // Select distinct rows with a partial Fisher–Yates shuffle; animation never supplies the winner.
+        var candidates = (RaffleEntry[])roster!.Entries.Clone();
+        var winners = new string[current.EffectiveWinnerCount];
+        var hintRanges = new RaffleHintRange[winners.Length];
+        var hints = new string[winners.Length];
+        for (var i = 0; i < winners.Length; i++)
+        {
+            var selected = RandomNumberGenerator.GetInt32(i, candidates.Length);
+            (candidates[i], candidates[selected]) = (candidates[selected], candidates[i]);
+            var entry = candidates[i];
+            winners[i] = entry.Name;
+            var hint = entry.Characters[RandomNumberGenerator.GetInt32(entry.Characters.Length)];
+            hints[i] = hint.Text;
+            hintRanges[i] = new(hint.Start, hint.Text.Length);
+        }
+
+        result = (winners, hintRanges);
+        Snapshot = current with
+        {
+            Id = Guid.NewGuid(), Phase = "stopped",
+            Characters = null, Labels = hints, StartsAt = null, StopsAt = null
+        };
+        return true;
+    }
+}

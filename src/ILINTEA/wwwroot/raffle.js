@@ -1,0 +1,185 @@
+const actionForPhase = { ready: 'start', stopped: 'reveal', revealed: 'next' };
+const initialIntervalMs = 125;
+const finalIntervalMs = 445;
+const revealMoveMs = 420;
+
+export function createRaffleDisplay(content, buttonBox, {
+    interactive, editable, t, send, notify, onPresentationChange, now = () => performance.now()
+}) {
+    const text = document.createElement('div');
+    text.className = 'text-body';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'raffle-button';
+    content.append(text);
+    buttonBox.append(action);
+
+    let snapshot;
+    let connection = false;
+    let busy = false;
+    let timer;
+    let shuffleStartedAt;
+    let lastCharacterAt;
+    let pendingStop;
+    let visible = false;
+    let textSample = '';
+
+    function updateButton() {
+        const phase = snapshot?.phase;
+        action.hidden = !snapshot && !editable;
+        action.disabled = !interactive || !connection || busy || !snapshot || phase === 'shuffling';
+        action.textContent = t(phase === 'shuffling' ? 'raffle.phase.shuffling'
+            : `raffle.${actionForPhase[phase] ?? 'start'}`);
+    }
+
+    function animate() {
+        timer = undefined;
+        if (!content.isConnected || !visible || !snapshot?.characters?.length) return;
+        const { characters, phase, startsAt, stopsAt, effectiveWinnerCount } = snapshot;
+        const time = now();
+        let progress = 0;
+        if (phase === 'shuffling') {
+            const duration = stopsAt - startsAt;
+            const elapsed = time - shuffleStartedAt;
+            if (duration - elapsed < finalIntervalMs) return;
+            progress = elapsed / duration;
+        }
+        text.textContent = Array.from({ length: effectiveWinnerCount }, () =>
+            characters[Math.floor(Math.random() * characters.length)]).join('\n');
+        lastCharacterAt = time;
+        const interval = initialIntervalMs + (finalIntervalMs - initialIntervalMs) * progress ** 2;
+        timer = setTimeout(animate, interval);
+    }
+
+    function createSpan(value, className) {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = value;
+        return span;
+    }
+
+    function showStoppedCharacters(labels) {
+        const fragment = document.createDocumentFragment();
+        for (const [index, label] of labels.entries()) {
+            if (index > 0) fragment.append('\n');
+            fragment.append(createSpan(label, 'raffle-stopped-character'));
+        }
+        text.replaceChildren(fragment);
+    }
+
+    function showRevealedNames(names, ranges) {
+        const origins = Array.from(text.children, character => ({
+            x: character.offsetLeft, y: character.offsetTop, size: character.offsetHeight
+        }));
+        const hints = [];
+        const fragment = document.createDocumentFragment();
+        for (const [index, name] of names.entries()) {
+            if (index > 0) fragment.append('\n');
+            const { start, length } = ranges[index];
+            const end = start + length;
+            const hint = createSpan(name.slice(start, end), 'raffle-reveal-hint');
+            hints.push(hint);
+            fragment.append(
+                createSpan(name.slice(0, start), 'raffle-reveal-rest'),
+                hint,
+                createSpan(name.slice(end), 'raffle-reveal-rest'));
+        }
+        text.replaceChildren(fragment);
+        if (origins.length !== hints.length) return;
+        return () => {
+            text.style.setProperty('--raffle-reveal-delay', `${revealMoveMs}ms`);
+            // The caller fits the full names before we measure their destinations.
+            for (const [index, hint] of hints.entries()) {
+                const origin = origins[index];
+                const x = origin.x - hint.offsetLeft;
+                const y = origin.y - hint.offsetTop;
+                const scale = origin.size && hint.offsetHeight ? origin.size / hint.offsetHeight : 1;
+                hint.animate([
+                    { transform: `translate(${x}px, ${y}px) scale(${scale})` },
+                    { transform: 'none' }
+                ], { duration: revealMoveMs, easing: 'ease-in-out', fill: 'backwards' });
+            }
+        };
+    }
+
+    action.addEventListener('click', async () => {
+        if (action.disabled || !visible) return;
+        busy = true;
+        updateButton();
+        try { await send(snapshot.id, actionForPhase[snapshot.phase]); }
+        catch (error) { notify(error.message); }
+        finally { busy = false; updateButton(); }
+    });
+
+    function present(next, show, reducedMotion) {
+        const changed = next?.id !== snapshot?.id || show !== visible;
+        const revealing = visible && show && snapshot?.phase === 'stopped' && next?.phase === 'revealed' &&
+            snapshot.drawId === next.drawId;
+        const continuing = visible && show && !reducedMotion && timer !== undefined &&
+            snapshot?.phase === 'ready' && next?.phase === 'shuffling' &&
+            snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount;
+        if (next?.phase === 'shuffling' && next.id !== snapshot?.id) shuffleStartedAt = now();
+        snapshot = next;
+        visible = show;
+        updateButton();
+        let animateReveal;
+        if (changed && !continuing) {
+            clearTimeout(timer);
+            timer = undefined;
+            lastCharacterAt = undefined;
+            text.style.removeProperty('--raffle-reveal-delay');
+            textSample = snapshot?.labels?.join('\n') ??
+                (snapshot ? Array(snapshot.effectiveWinnerCount).fill('…').join('\n') : '');
+            if (revealing && !reducedMotion && snapshot.hintRanges?.length === snapshot.labels?.length &&
+                snapshot.hintRanges?.length > 0) {
+                animateReveal = showRevealedNames(snapshot.labels, snapshot.hintRanges);
+            } else if (!reducedMotion && snapshot?.phase === 'stopped' && snapshot.labels) {
+                showStoppedCharacters(snapshot.labels);
+            } else {
+                text.textContent = textSample;
+            }
+            text.hidden = !textSample;
+            text.setAttribute('aria-hidden', String(!snapshot?.labels));
+            if (show && !reducedMotion) animate();
+        }
+        return animateReveal;
+    }
+
+    return (next, connected, show) => {
+        connection = connected;
+        const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const sameDrawStop = visible && show && !reducedMotion && snapshot?.phase === 'shuffling' &&
+            next?.phase === 'stopped' && snapshot.drawId === next.drawId;
+        const hold = sameDrawStop && lastCharacterAt !== undefined ? lastCharacterAt + finalIntervalMs - now() : 0;
+        let animateReveal;
+        if (hold > 0) {
+            if (pendingStop !== next.id) {
+                clearTimeout(timer);
+                pendingStop = next.id;
+                timer = setTimeout(() => {
+                    timer = undefined;
+                    pendingStop = undefined;
+                    if (!content.isConnected) return;
+                    present(next, show, reducedMotion);
+                    onPresentationChange();
+                }, hold);
+            }
+            updateButton();
+        } else {
+            if (pendingStop !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+                pendingStop = undefined;
+            }
+            animateReveal = present(next, show, reducedMotion);
+        }
+        return {
+            text: textSample,
+            hintRanges: text.firstElementChild ? snapshot?.hintRanges : null,
+            characters: reducedMotion ? null : snapshot?.characters,
+            rosterId: snapshot?.rosterId,
+            winnerCount: snapshot?.effectiveWinnerCount,
+            animateReveal
+        };
+    };
+}

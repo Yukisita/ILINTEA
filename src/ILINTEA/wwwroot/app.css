@@ -188,9 +188,61 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 body:not(.viewer) #stage .element { cursor: move; touch-action: none; user-select: none; }
 body:not(.viewer) #stage .element.off-air { outline: 2px dashed #ffc107; }
 body:not(.viewer) #stage .element.off-air::after { content: attr(data-preview-state); position: absolute; bottom: 100%; left: 0; padding: 3px 8px; background: #ffc107; color: #212529; font: 22px/1.4 system-ui, sans-serif; pointer-events: none; }
-body:not(.viewer) #stage .element:hover { outline: 2px dashed var(--accent); }
+body:not(.viewer) #stage .element:hover:not(:has(.raffle-button-box:hover)) { outline: 2px dashed var(--accent); }
 body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 #program-stage { pointer-events: none; user-select: none; }
+
+#raffle-form p { margin: 6px 0; }
+.raffle-file-name { font-size: 14px; overflow-wrap: anywhere; }
+.raffle-review ol {
+  font-size: 14px; line-height: 1.5; max-height: calc(7.5em + 2px);
+  margin-block: 8px; padding: 0 8px 0 2.5em; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.raffle-review li span { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.raffle-duplicate { background: var(--warning-soft); color: var(--warning); }
+.raffle-count-warning { color: var(--warning); font-size: 13px; }
+.raffle-config-error { color: var(--danger); }
+.element-raffle .element-content {
+  display: flex; flex-direction: column; justify-content: safe center;
+}
+.element-raffle.auto-fit .element-content { overflow: clip; }
+.viewer .element-raffle:not(.auto-fit) .element-content { overflow: auto; }
+.element-raffle .text-body { margin: 0; }
+.element-raffle .text-body:has(.raffle-reveal-hint) { line-height: 1.52; padding-bottom: .1em; }
+.raffle-stopped-character, .raffle-reveal-hint { display: inline-block; line-height: normal; transform-origin: top left; }
+.raffle-reveal-rest { animation: raffle-reveal-rest .6s ease-out var(--raffle-reveal-delay, 0s) both; }
+.raffle-reveal-hint {
+  text-decoration-line: underline;
+  text-underline-position: under;
+  text-underline-offset: .08em;
+  text-decoration-skip-ink: none;
+  text-decoration-thickness: .07em;
+  text-decoration-color: transparent;
+  animation: raffle-reveal-hint 2s ease-out var(--raffle-reveal-delay, 0s) forwards;
+}
+@keyframes raffle-reveal-rest { from { opacity: 0; } to { opacity: 1; } }
+@keyframes raffle-reveal-hint {
+  0%, 65% { text-decoration-color: currentColor; }
+  100% { text-decoration-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .raffle-reveal-rest, .raffle-reveal-hint { animation: none; }
+}
+.raffle-button-box { position: absolute; }
+body:not(.viewer) #stage .raffle-button-box:hover { outline: 2px dashed var(--accent); }
+body:not(.viewer) #stage .raffle-button-box.raffle-button-selected { outline: 3px solid var(--accent); }
+body:not(.viewer) .raffle-button { pointer-events: none; }
+.element-raffle .raffle-button {
+  --button-background: transparent; --button-color: inherit; --button-border: currentColor;
+  --button-hover: transparent; --button-hover-color: inherit;
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; min-height: 0; padding: 4px;
+  font-size: var(--raffle-button-font-size); line-height: 1.15; white-space: normal; overflow-wrap: anywhere;
+}
+.element-raffle .raffle-button:hover:not(:disabled) { text-decoration: underline; }
+.element-raffle .raffle-button:disabled { background: transparent; color: inherit; border-color: currentColor; }
+.viewer .element-raffle .raffle-button:disabled { opacity: .6; }
 .resize-handle { --button-hover: var(--accent-hover); position: absolute; width: 24px; height: 24px; min-height: 0; right: -3px; bottom: -3px; border: 3px solid #fff; background: var(--accent); cursor: nwse-resize; padding: 0; border-radius: 0; touch-action: none; }
 .properties, .elements-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px #00000013; }
 h2 { margin: 0; font-size: 16px; font-weight: 500; }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=20261115-alarm-spacing">
-  <script type="module" src="/app.js?v=20261115-alarm-spacing"></script>
+  <link rel="stylesheet" href="/app.css?v=raffle-reveal-motion">
+  <script type="module" src="/app.js?v=raffle-reveal-motion"></script>
 </head>
 <body>
   <header class="navbar">
@@ -27,7 +27,7 @@
     </div>
     <div id="notice" class="notice" role="alert" hidden></div>
     <div class="toolbar editor-only">
-      <div class="button-group"><button id="add-clock" disabled data-i18n="add.clock"></button><button id="add-text" disabled data-i18n="add.text"></button><button id="add-alarm" disabled data-i18n="add.alarm"></button><button id="add-image" disabled data-i18n="add.image"></button><button id="add-script" disabled data-i18n="add.script"></button><input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><input id="script-file" type="file" accept=".txt,text/plain" hidden></div>
+      <div class="button-group"><button id="add-clock" disabled data-i18n="add.clock"></button><button id="add-text" disabled data-i18n="add.text"></button><button id="add-alarm" disabled data-i18n="add.alarm"></button><button id="add-raffle" disabled data-i18n="add.raffle"></button><button id="add-image" disabled data-i18n="add.image"></button><button id="add-script" disabled data-i18n="add.script"></button><input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><input id="script-file" type="file" accept=".txt,text/plain" hidden></div>
     </div>
     <div class="workspace">
       <section class="elements-panel editor-only" data-i18n-aria-label="elements.title">
@@ -59,6 +59,25 @@
         <p id="selection-empty" class="empty-state" data-i18n="properties.selectionEmpty"></p>
         <fieldset id="property-fields" hidden>
           <div class="property-editor">
+            <div id="raffle-fields" class="file-controls" hidden>
+              <form id="raffle-form" data-i18n-aria-label="raffle.settings">
+                <button id="raffle-pick-file" type="button" data-i18n="raffle.chooseFile"></button>
+                <input id="raffle-file" type="file" accept=".csv,text/csv" hidden>
+                <p id="raffle-file-name" class="raffle-file-name" role="status" hidden></p>
+                <p id="raffle-config-status" class="muted" role="status" hidden></p>
+                <section id="raffle-review" class="raffle-review" aria-labelledby="raffle-review-count" hidden>
+                  <p id="raffle-review-count"></p>
+                  <p id="raffle-duplicate-count" class="muted" hidden></p>
+                  <ol id="raffle-candidates" tabindex="0"></ol>
+                </section>
+                <div class="field-row">
+                  <label for="raffle-winner-count" data-i18n="raffle.winnerCount"></label>
+                  <input id="raffle-winner-count" type="number" min="1" max="2147483647" step="1" value="1" required>
+                </div>
+                <p id="raffle-count-warning" class="raffle-count-warning" role="status" hidden></p>
+                <p id="raffle-config-error" class="raffle-config-error" role="alert" hidden></p>
+              </form>
+            </div>
             <div id="image-fields" class="file-controls" hidden><button id="replace-image" type="button" data-i18n="image.replace"></button><input id="replacement-image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></div>
             <div id="script-file-fields" class="file-controls" hidden><button id="replace-script" type="button" data-i18n="script.replace"></button><input id="replacement-script-file" type="file" accept=".txt,text/plain" hidden></div>
             <div id="alarm-message-fields" hidden><label for="countdown-text" data-i18n="alarm.countdownMessage"></label><textarea id="countdown-text" rows="3" maxlength="4000"></textarea></div>
@@ -80,11 +99,18 @@
               <div class="field-row"><label for="color" data-i18n="properties.color"></label><input id="color" type="color"></div>
               <div class="field-row"><label for="align" data-i18n="properties.align"></label><select id="align"><option value="left" data-i18n="properties.alignLeft"></option><option value="center" data-i18n="properties.alignCenter"></option><option value="right" data-i18n="properties.alignRight"></option></select></div>
             </div>
-            <h3 data-i18n="position.title"></h3>
+            <h3 id="element-position-title" data-i18n="position.title"></h3>
             <div class="position-grid">
               <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
               <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
             </div>
+            <section id="raffle-button-position" aria-labelledby="raffle-button-position-title" hidden>
+              <h3 id="raffle-button-position-title" data-i18n="raffle.buttonPosition"></h3>
+              <div class="position-grid">
+                <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
+                <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="80"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="48"></label>
+              </div>
+            </section>
             <section id="clock-settings" aria-labelledby="clock-settings-title" hidden>
               <h3 id="clock-settings-title" data-i18n="clock.displaySettings"></h3>
               <label for="clock-hour-format"><span data-i18n="clock.hourFormat"></span><select id="clock-hour-format"><option value="24" data-i18n="clock.hour24"></option><option value="12" data-i18n="clock.hour12"></option></select></label>

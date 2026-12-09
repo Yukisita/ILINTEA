@@ -5,8 +5,8 @@ const preferredAlarmGap = 12;
 let textMetricsContext;
 
 // Search integer CSS pixels; the manual font-size limit does not apply here.
-export function fittedFontSize(maximum, fits) {
-    let low = minimumFontSize;
+export function fittedFontSize(maximum, fits, minimum = minimumFontSize) {
+    let low = minimum;
     let high = Math.max(low, Math.ceil(maximum));
     while (low < high) {
         const middle = Math.ceil((low + high) / 2);
@@ -29,8 +29,8 @@ export function createAutoFitter() {
     let cache = new WeakMap();
     return {
         clear() { cache = new WeakMap(); },
-        fit(node, element, { locale, alarm } = {}) {
-            const supported = ['text', 'clock', 'alarm'].includes(element.kind);
+        fit(node, element, { locale, alarm, raffle } = {}) {
+            const supported = ['text', 'clock', 'alarm', 'raffle'].includes(element.kind);
             const enabled = element.autoFit === true && supported;
             node.classList.toggle('auto-fit', enabled);
             if (!supported) {
@@ -41,12 +41,14 @@ export function createAutoFitter() {
             const timer = alarm ? alarmFitSample(element, alarm) : '';
             const key = JSON.stringify([element.kind, element.width, element.height, element.align, locale, enabled,
                 enabled ? null : element.fontSize,
-                element.kind === 'text' ? element.text : null,
-                element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer]);
+                element.kind === 'text' || raffle ? element.text : null,
+                element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
+                raffle?.characters?.length ? raffle.rosterId : null,
+                raffle?.hintRanges]);
             let result = cache.get(node);
             if (result?.key !== key) {
                 result = { key, ...(enabled || element.kind === 'text'
-                    ? measureLayout(node, element, locale, alarm, timer, enabled)
+                    ? measureLayout(node, element, locale, alarm, timer, enabled, raffle)
                     : { size: element.fontSize, offset: 0 }) };
                 cache.set(node, result);
             }
@@ -56,7 +58,7 @@ export function createAutoFitter() {
     };
 }
 
-function measureLayout(node, element, locale, alarm, timer, automatic) {
+function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     if (element.kind === 'text' && element.text === '') return { size: automatic ? minimumFontSize : element.fontSize, offset: 0 };
     // Measure outside the scaled stage, including when the real element is hidden.
     const probe = document.createElement('div');
@@ -74,6 +76,11 @@ function measureLayout(node, element, locale, alarm, timer, automatic) {
     content.style.overflow = 'visible';
     const textBody = element.kind === 'text' ? content.firstElementChild : null;
     if (textBody) textBody.style.transform = 'none';
+    // Reserve space for the widest glyph while shuffling; otherwise measure the actual markup.
+    if (raffle?.characters?.length) {
+        const sample = widestRaffleCharacter(raffle.characters, probe.style.fontFamily);
+        content.firstElementChild.textContent = Array(raffle.winnerCount).fill(sample).join('\n');
+    }
     probe.append(content);
     if (alarm) {
         content.firstElementChild.textContent = timer;
@@ -117,13 +124,28 @@ function measureLayout(node, element, locale, alarm, timer, automatic) {
             });
         };
         // Every nonempty line has a line-height of at least 1 in these element styles.
-        const size = automatic ? fittedFontSize(element.height, fits) : element.fontSize;
+        const size = automatic ? fittedFontSize(element.height, fits, raffle ? 1 : minimumFontSize) : element.fontSize;
         probe.style.fontSize = `${size}px`;
         const offset = textBody && textBody.getBoundingClientRect().height <= height ? glyphCenterOffset(textBody) : 0;
         return { size, offset };
     } finally {
         probe.remove();
     }
+}
+
+function widestRaffleCharacter(characters, fontFamily) {
+    const context = textMetricsContext ??= document.createElement('canvas').getContext('2d');
+    if (!context) return characters[0];
+    context.font = `100px ${fontFamily}`;
+    let widest = characters[0], maximum = 0;
+    for (const character of characters) {
+        const width = context.measureText(character).width;
+        if (width > maximum) {
+            widest = character;
+            maximum = width;
+        }
+    }
+    return widest;
 }
 
 function glyphCenterOffset(body) {
