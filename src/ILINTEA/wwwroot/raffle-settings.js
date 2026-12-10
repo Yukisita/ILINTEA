@@ -52,10 +52,10 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
 
     function renderControls() {
         if (!selection) return;
-        const { element, error, fileName } = selection;
+        const { element, error } = selection;
         const { raffle } = element;
         const preview = currentPreview(element);
-        const name = preview?.fileName ?? fileName;
+        const name = preview?.fileName;
         const editable = canEdit(selection);
         $('raffle-pick-file').disabled = !editable;
         count.disabled = !editable || !raffle;
@@ -101,8 +101,7 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
             const review = await request(`/api/raffle/${id}/roster-file`);
             if (selection !== current || current.element.raffle?.rosterId !== rosterId ||
                 review.rosterId !== rosterId) return;
-            current.fileName = review.fileName;
-            if (review.names && !currentPreview(current.element))
+            if (!currentPreview(current.element))
                 storePreview(id, rosterId, review.fileName, review.names);
             renderControls();
         } catch {
@@ -174,7 +173,6 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
                 selection = { element };
                 resetCount(selection);
             } else {
-                if (selection.element.raffle?.rosterId !== element.raffle?.rosterId) selection.fileName = null;
                 selection.element = element;
                 if (!selection.busy && document.activeElement !== count) resetCount(selection);
             }

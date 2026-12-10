@@ -58,11 +58,11 @@ test('ignores a candidate response for a replaced roster', async t => {
 
     select(settings, 'old-roster');
     select(settings, 'new-roster');
-    replies[1]({ rosterId: 'new-roster', fileName: 'current.csv', names: null });
+    replies[1]({ rosterId: 'new-roster', fileName: 'current.csv', names: ['Current entry'] });
     replies[0]({ rosterId: 'old-roster', fileName: 'previous.csv', names: ['Old entry'] });
     await Promise.resolve();
 
     assert.match($('raffle-roster-summary').textContent, /current\.csv/);
-    assert.equal($('raffle-review').hidden, true);
-    assert.deepEqual($('raffle-candidates').children, []);
+    assert.equal($('raffle-review').hidden, false);
+    assert.deepEqual($('raffle-candidates').children.map(row => row.children[0].textContent), ['Current entry']);
 });

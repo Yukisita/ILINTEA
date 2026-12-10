@@ -348,8 +348,7 @@ static IResult RaffleResult(BoardSnapshot? snapshot) => snapshot is { } state
 static IResult ReviewRaffleRoster(HttpContext context, BoardStore board, Guid elementId)
 {
     context.Response.Headers.CacheControl = "no-store";
-    var key = Guid.TryParse(context.Request.Cookies["ILINTEA.RaffleReview"], out var parsed) ? parsed : (Guid?)null;
-    var review = board.ReviewRaffleRoster(elementId, key);
+    var review = board.ReviewRaffleRoster(elementId);
     return review is null ? Results.NotFound() : Results.Ok(review);
 }
 
@@ -369,17 +368,8 @@ static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore bo
         if (file is null) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
         var roster = await RaffleCsv.ReadAsync(file, token);
         var snapshot = board.ConfigureRaffle(elementId, expectedId, roster, null);
-        if (snapshot is null) return RaffleResult(null);
-
-        // Give the importing browser access to the candidate preview after a page reload.
-        request.HttpContext.Response.Cookies.Append("ILINTEA.RaffleReview", roster.ReviewKey.ToString("N"), new CookieOptions
-        {
-            Path = $"{request.PathBase}/api/raffle/{elementId}/roster-file",
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Secure = request.IsHttps
-        });
-        return Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
+        return snapshot is null ? RaffleResult(null)
+            : Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
     }
     catch (RaffleCsvException exception)
     {

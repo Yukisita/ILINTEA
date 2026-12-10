@@ -10,7 +10,6 @@ internal readonly record struct RaffleCharacter(string Text, int Start);
 internal sealed record RaffleCsv(RaffleEntry[] Entries, string[] Characters, string? FileName = null)
 {
     public const int MaxBytes = 1024 * 1024;
-    public Guid ReviewKey { get; } = Guid.NewGuid();
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly Encoding Cp932 = CodePagesEncodingProvider.Instance.GetEncoding(
         932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
