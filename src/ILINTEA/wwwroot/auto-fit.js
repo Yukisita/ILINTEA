@@ -1,6 +1,7 @@
 import { clockFitSamples } from './clock-format.js?v=20261109-auto-fit';
 
 export const minimumFontSize = 12;
+const minimumRaffleResultFontSize = 8;
 const preferredAlarmGap = 12;
 let textMetricsContext;
 
@@ -125,9 +126,9 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
             });
         };
         // Every nonempty line has a line-height of at least 1 in these element styles.
-        const minimum = raffle ? 1 : minimumFontSize;
+        const minimum = raffle?.revealed ? minimumRaffleResultFontSize : raffle ? 1 : minimumFontSize;
         if (automatic && raffle?.revealed && !fits(minimum)) {
-            return { size: minimumFontSize, offset: 0, scroll: true };
+            return { size: minimum, offset: 0, scroll: true };
         }
         const size = automatic ? fittedFontSize(element.height, fits, minimum) : element.fontSize;
         probe.style.fontSize = `${size}px`;

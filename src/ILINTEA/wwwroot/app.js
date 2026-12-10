@@ -7,7 +7,7 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=raffle-result-scroll';
+import { createAutoFitter } from '/auto-fit.js?v=raffle-result-min-size';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-result-scroll';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-settings-layout';
 
