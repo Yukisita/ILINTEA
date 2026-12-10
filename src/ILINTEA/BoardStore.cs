@@ -22,9 +22,9 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         lock (gate) return SnapshotCore();
     }
 
-    internal string? RaffleRosterFileName(Guid elementId)
+    internal RaffleRosterReview? ReviewRaffleRoster(Guid elementId, Guid? key)
     {
-        lock (gate) return raffles.GetValueOrDefault(elementId)?.FileName;
+        lock (gate) return raffles.GetValueOrDefault(elementId)?.Review(key);
     }
 
     internal BoardSnapshot? ConfigureRaffle(Guid elementId, Guid? expectedId, RaffleCsv? roster, int? winnerCount,

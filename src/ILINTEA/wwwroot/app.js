@@ -9,7 +9,7 @@ import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=raffle-result-min-size';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-result-scroll';
-import { createRaffleSettings } from '/raffle-settings.js?v=raffle-settings-layout';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-roster-review';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));

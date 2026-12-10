@@ -84,8 +84,7 @@ app.MapGet("/api/app-info", () => new { version });
 app.MapGet("/api/board", (BoardStore board) => board.Snapshot());
 var raffleRoutes = app.MapGroup("/api/raffle/{elementId:guid}");
 raffleRoutes.MapPut("/roster", ImportRaffleRoster);
-raffleRoutes.MapGet("/roster-file", (BoardStore board, Guid elementId) =>
-    Results.Ok(new { fileName = board.RaffleRosterFileName(elementId) }));
+raffleRoutes.MapGet("/roster-file", ReviewRaffleRoster);
 raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winnerCount,
     Guid expectedId, bool confirmVisible = false) =>
     RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
@@ -346,6 +345,14 @@ static FileStream CreateTemporaryFile() => new(
 static IResult RaffleResult(BoardSnapshot? snapshot) => snapshot is { } state
     ? Results.Ok(state) : Results.Conflict(I18n.Error("raffle.stateChanged"));
 
+static IResult ReviewRaffleRoster(HttpContext context, BoardStore board, Guid elementId)
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var key = Guid.TryParse(context.Request.Cookies["ILINTEA.RaffleReview"], out var parsed) ? parsed : (Guid?)null;
+    var review = board.ReviewRaffleRoster(elementId, key);
+    return review is null ? Results.NotFound() : Results.Ok(review);
+}
+
 static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore board, Guid elementId, Guid? expectedId)
 {
     const long maxBodyBytes = RaffleCsv.MaxBytes + 16 * 1024;
@@ -362,8 +369,17 @@ static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore bo
         if (file is null) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
         var roster = await RaffleCsv.ReadAsync(file, token);
         var snapshot = board.ConfigureRaffle(elementId, expectedId, roster, null);
-        return snapshot is null ? RaffleResult(null)
-            : Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
+        if (snapshot is null) return RaffleResult(null);
+
+        // Give the importing browser access to the candidate preview after a page reload.
+        request.HttpContext.Response.Cookies.Append("ILINTEA.RaffleReview", roster.ReviewKey.ToString("N"), new CookieOptions
+        {
+            Path = $"{request.PathBase}/api/raffle/{elementId}/roster-file",
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = request.IsHttps
+        });
+        return Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
     }
     catch (RaffleCsvException exception)
     {

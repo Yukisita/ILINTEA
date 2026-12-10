@@ -2,13 +2,19 @@ using System.Security.Cryptography;
 
 namespace ILINTEA;
 
+internal sealed record RaffleRosterReview(Guid RosterId, string? FileName, IEnumerable<string>? Names);
+
 // Accessed under the BoardStore lock. Only the public snapshot is broadcast.
 internal sealed class Raffle
 {
     private RaffleCsv? roster;
     private (string[] Winners, RaffleHintRange[] HintRanges)? result;
     public RaffleSnapshot? Snapshot { get; private set; }
-    public string? FileName => roster?.FileName;
+    public RaffleRosterReview? Review(Guid? key) =>
+        roster is { } current && Snapshot is { } state
+            ? new(state.RosterId, current.FileName,
+                current.ReviewKey == key ? current.Entries.Select(entry => entry.Name) : null)
+            : null;
 
     public bool Configure(Guid? expectedId, RaffleCsv? newRoster, int? requestedCount)
     {

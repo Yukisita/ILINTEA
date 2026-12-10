@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createRaffleSettings } from '../src/ILINTEA/wwwroot/raffle-settings.js';
+
+function setup(t, request) {
+    const nodes = new Map();
+    const makeNode = () => ({
+        children: [],
+        append(child) { this.children.push(...(child.fragment ? child.children : [child])); },
+        replaceChildren() { this.children = []; },
+        addEventListener() {}
+    });
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+        createElement: makeNode,
+        createDocumentFragment: () => ({ ...makeNode(), fragment: true })
+    };
+    t.after(() => { globalThis.document = originalDocument; });
+
+    const $ = id => {
+        if (!nodes.has(id)) nodes.set(id, makeNode());
+        return nodes.get(id);
+    };
+    const settings = createRaffleSettings({
+        $, request, t: (key, values) => `${key} ${JSON.stringify(values)}`,
+        bindFilePicker() {}
+    });
+    return { $, settings };
+}
+
+function select(settings, rosterId) {
+    const element = {
+        id: 'raffle', kind: 'raffle',
+        raffle: { rosterId, phase: 'ready', candidateCount: 3, winnerCount: 1 }
+    };
+    settings.render(element, true, [element]);
+}
+
+test('restores candidate order and duplicate indicators in a fresh settings view', async t => {
+    const { $, settings } = setup(t, async url => {
+        assert.equal(url, '/api/raffle/raffle/roster-file');
+        return { rosterId: 'roster', fileName: 'entries.csv', names: ['Ada', 'Mei', 'Ada'] };
+    });
+
+    select(settings, 'roster');
+    await Promise.resolve();
+
+    const rows = $('raffle-candidates').children;
+    assert.deepEqual(rows.map(row => row.children[0].textContent), ['Ada', 'Mei', 'Ada']);
+    assert.deepEqual(rows.map(row => row.className), ['raffle-duplicate', undefined, 'raffle-duplicate']);
+    assert.equal($('raffle-review').hidden, false);
+    assert.equal($('raffle-duplicate-count').textContent, 'raffle.duplicates {"count":1}');
+});
+
+test('ignores a candidate response for a replaced roster', async t => {
+    const replies = [];
+    const { $, settings } = setup(t, () => new Promise(resolve => replies.push(resolve)));
+
+    select(settings, 'old-roster');
+    select(settings, 'new-roster');
+    replies[1]({ rosterId: 'new-roster', fileName: 'current.csv', names: null });
+    replies[0]({ rosterId: 'old-roster', fileName: 'previous.csv', names: ['Old entry'] });
+    await Promise.resolve();
+
+    assert.match($('raffle-roster-summary').textContent, /current\.csv/);
+    assert.equal($('raffle-review').hidden, true);
+    assert.deepEqual($('raffle-candidates').children, []);
+});

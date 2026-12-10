@@ -87,12 +87,23 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         }
     }
 
-    async function loadFileName(current, rosterId) {
+    function storePreview(id, rosterId, fileName, names) {
+        const counts = new Map();
+        for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+        const duplicates = [...counts.values()].filter(occurrences => occurrences > 1).length;
+        previews.set(id, { rosterId, fileName, names, counts, duplicates });
+    }
+
+    async function loadRosterReview(current, rosterId) {
         current.fileRequestId = rosterId;
+        const { id } = current.element;
         try {
-            const { fileName } = await request(`/api/raffle/${current.element.id}/roster-file`);
-            if (selection !== current || current.element.raffle?.rosterId !== rosterId) return;
-            current.fileName = fileName;
+            const review = await request(`/api/raffle/${id}/roster-file`);
+            if (selection !== current || current.element.raffle?.rosterId !== rosterId ||
+                review.rosterId !== rosterId) return;
+            current.fileName = review.fileName;
+            if (review.names && !currentPreview(current.element))
+                storePreview(id, rosterId, review.fileName, review.names);
             renderControls();
         } catch {
             if (current.fileRequestId === rosterId) current.fileRequestId = null;
@@ -110,10 +121,7 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
                 method: 'PUT', body
             });
             const rosterId = snapshot.elements.find(element => element.id === id).raffle.rosterId;
-            const counts = new Map();
-            for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-            const duplicates = [...counts.values()].filter(occurrences => occurrences > 1).length;
-            previews.set(id, { rosterId, fileName, names, counts, duplicates });
+            storePreview(id, rosterId, fileName, names);
             acceptState(snapshot);
         });
     }, {
@@ -172,7 +180,7 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
             }
             const rosterId = element.raffle?.rosterId;
             if (connected && rosterId && selection.fileRequestId !== rosterId && !currentPreview(element))
-                void loadFileName(selection, rosterId);
+                void loadRosterReview(selection, rosterId);
             renderControls();
         }
     };
