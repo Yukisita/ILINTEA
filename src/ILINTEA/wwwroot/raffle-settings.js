@@ -1,5 +1,6 @@
 export function createRaffleSettings({ $, request, acceptState, t, bindFilePicker, elementIsVisible, confirm }) {
     const count = $('raffle-winner-count');
+    const presentation = $('raffle-presentation');
     const previews = new Map();
     let displayedPreview;
     let selection = null;
@@ -59,6 +60,8 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         const editable = canEdit(selection);
         $('raffle-pick-file').disabled = !editable;
         count.disabled = !editable || !raffle;
+        presentation.disabled = !editable;
+        if (!selection.busy) presentation.value = element.rafflePresentation ?? 'shuffle';
         showMessage('raffle-config-status', isLocked(selection) ? t('raffle.configLocked') : '');
         showMessage('raffle-roster-summary', name && raffle
             ? t('raffle.rosterSummary', { name, count: raffle.candidateCount }) : '');
@@ -153,6 +156,22 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
     }
 
     count.addEventListener('change', changeCount);
+    presentation.addEventListener('change', () => {
+        const current = selection;
+        if (!current) return;
+        const { id, raffle, rafflePresentation } = current.element;
+        const value = presentation.value;
+        if (!canEdit(current)) {
+            renderControls();
+            return;
+        }
+        if (value === (rafflePresentation ?? 'shuffle')) return;
+        void run(current, async () => {
+            const query = new URLSearchParams({ presentation: value });
+            if (raffle) query.set('expectedId', raffle.id);
+            acceptState(await request(`/api/raffle/${id}/presentation?${query}`, { method: 'PUT' }));
+        });
+    });
     $('raffle-form').addEventListener('submit', event => {
         event.preventDefault();
         changeCount();

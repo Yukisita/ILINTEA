@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=raffle-result-scroll">
-  <script type="module" src="/app.js?v=raffle-shared-roster"></script>
+  <link rel="stylesheet" href="/app.css?v=raffle-countdown">
+  <script type="module" src="/app.js?v=raffle-countdown"></script>
 </head>
 <body>
   <header class="navbar">
@@ -69,11 +69,18 @@
                   <p id="raffle-duplicate-count" class="muted" hidden></p>
                   <ol id="raffle-candidates" tabindex="0"></ol>
                 </section>
-                <div class="raffle-winner-count-row">
+                <div class="raffle-setting-row">
                   <label for="raffle-winner-count" data-i18n="raffle.winnerCount"></label>
                   <input id="raffle-winner-count" type="number" min="1" max="2147483647" step="1" value="1" required>
                 </div>
                 <p id="raffle-count-warning" class="raffle-count-warning" role="status" hidden></p>
+                <div class="raffle-setting-row">
+                  <label for="raffle-presentation" data-i18n="raffle.presentation"></label>
+                  <select id="raffle-presentation">
+                    <option value="shuffle" data-i18n="raffle.presentationShuffle"></option>
+                    <option value="countdown" data-i18n="raffle.presentationCountdown"></option>
+                  </select>
+                </div>
                 <p id="raffle-config-error" class="raffle-config-error" role="alert" hidden></p>
               </form>
             </div>

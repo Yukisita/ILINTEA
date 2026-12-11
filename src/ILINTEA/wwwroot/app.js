@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-settings-layout';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-countdown';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -8,8 +8,8 @@ import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/d
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=raffle-result-min-size';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-result-scroll';
-import { createRaffleSettings } from '/raffle-settings.js?v=raffle-shared-roster';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-countdown';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-countdown';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));
@@ -183,6 +183,7 @@ function createElementNode(element, editable) {
         node.append(raffleButtonBox);
         raffleDisplays.set(node, createRaffleDisplay(content, raffleButtonBox, {
             interactive: viewer, editable, t, notify, onPresentationChange: render,
+            serverNow: () => Date.now() + serverOffset,
             send: (id, action) => sendRaffleAction(element.id, id, action)
         }));
     }
@@ -433,7 +434,7 @@ function renderAlarmElement(node, element, editable) {
 }
 
 function renderRaffleElement(node, element) {
-    const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden);
+    const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden, element.rafflePresentation);
     autoFitter.fit(node, { ...element, text: raffle.text }, { locale, raffle });
     if (viewer) {
         const content = node.firstElementChild;
