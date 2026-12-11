@@ -88,6 +88,10 @@ raffleRoutes.MapGet("/roster-file", ReviewRaffleRoster);
 raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winnerCount,
     Guid expectedId, bool confirmVisible = false) =>
     RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
+raffleRoutes.MapPut("/presentation", (BoardStore board, Guid elementId, string presentation, Guid? expectedId) =>
+    presentation is "shuffle" or Raffle.Countdown
+        ? RaffleResult(board.SetRafflePresentation(elementId, expectedId, presentation == "shuffle" ? null : presentation))
+        : Results.BadRequest(I18n.Error("raffle.invalidPresentation")));
 raffleRoutes.MapPost("/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
     RaffleResult(board.ControlRaffle(elementId, id, action)));
 app.MapPost("/api/highlight", (BoardStore board) => board.HighlightScreen());

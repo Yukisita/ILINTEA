@@ -7,8 +7,9 @@ internal sealed record RaffleRosterReview(Guid RosterId, string? FileName, IEnum
 // Accessed under the BoardStore lock. Only the public snapshot is broadcast.
 internal sealed class Raffle
 {
+    internal const string Countdown = "countdown";
     private RaffleCsv? roster;
-    private (string[] Winners, RaffleHintRange[] HintRanges)? result;
+    private (string[] Winners, RaffleHintRange[]? HintRanges)? result;
     public RaffleSnapshot? Snapshot { get; private set; }
     public RaffleRosterReview? Review() =>
         roster is { } current && Snapshot is { } state
@@ -29,7 +30,7 @@ internal sealed class Raffle
         return true;
     }
 
-    public TimeSpan? Control(Guid id, string action, DateTimeOffset now)
+    public TimeSpan? Control(Guid id, string action, DateTimeOffset now, bool countdown)
     {
         if (Snapshot is not { } current || current.Id != id) return null;
 
@@ -39,11 +40,13 @@ internal sealed class Raffle
                 Reset(current.WinnerCount, current.RosterId);
                 return TimeSpan.Zero;
             case ("ready", "start"):
-                var delay = TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(2700, 3301));
+                var delay = countdown ? TimeSpan.FromSeconds(3)
+                    : TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(2700, 3301));
                 var drawId = Guid.NewGuid();
                 Snapshot = current with
                 {
-                    Id = drawId, DrawId = drawId, Phase = "shuffling",
+                    Id = drawId, DrawId = drawId, Phase = "shuffling", IsCountdown = countdown,
+                    Characters = countdown ? null : current.Characters,
                     StartsAt = now.ToUnixTimeMilliseconds(),
                     StopsAt = (now + delay).ToUnixTimeMilliseconds()
                 };
@@ -74,14 +77,15 @@ internal sealed class Raffle
         // Select distinct rows with a partial Fisher–Yates shuffle; animation never supplies the winner.
         var candidates = (RaffleEntry[])roster!.Entries.Clone();
         var winners = new string[current.EffectiveWinnerCount];
-        var hintRanges = new RaffleHintRange[winners.Length];
-        var hints = new string[winners.Length];
+        var hintRanges = current.IsCountdown ? null : new RaffleHintRange[winners.Length];
+        var hints = current.IsCountdown ? null : new string[winners.Length];
         for (var i = 0; i < winners.Length; i++)
         {
             var selected = RandomNumberGenerator.GetInt32(i, candidates.Length);
             (candidates[i], candidates[selected]) = (candidates[selected], candidates[i]);
             var entry = candidates[i];
             winners[i] = entry.Name;
+            if (hintRanges is null || hints is null) continue;
             var hint = entry.Characters[RandomNumberGenerator.GetInt32(entry.Characters.Length)];
             hints[i] = hint.Text;
             hintRanges[i] = new(hint.Start, hint.Text.Length);

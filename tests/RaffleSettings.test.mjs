@@ -8,7 +8,7 @@ function setup(t, request) {
         children: [],
         append(child) { this.children.push(...(child.fragment ? child.children : [child])); },
         replaceChildren() { this.children = []; },
-        addEventListener() {}
+        addEventListener(type, listener) { this[type] = listener; }
     });
     const originalDocument = globalThis.document;
     globalThis.document = {
@@ -23,7 +23,8 @@ function setup(t, request) {
     };
     const settings = createRaffleSettings({
         $, request, t: (key, values) => `${key} ${JSON.stringify(values)}`,
-        bindFilePicker() {}
+        bindFilePicker() {},
+        acceptState: element => settings.render(element, true, [element])
     });
     return { $, settings };
 }
@@ -65,4 +66,31 @@ test('ignores a candidate response for a replaced roster', async t => {
     assert.match($('raffle-roster-summary').textContent, /current\.csv/);
     assert.equal($('raffle-review').hidden, false);
     assert.deepEqual($('raffle-candidates').children.map(row => row.children[0].textContent), ['Current entry']);
+});
+
+test('allows selecting the presentation before a CSV is loaded', async t => {
+    const element = { id: 'raffle', kind: 'raffle' };
+    let requests = 0;
+    const { $, settings } = setup(t, async (url, options) => {
+        requests++;
+        assert.equal(url, '/api/raffle/raffle/presentation?presentation=countdown');
+        assert.equal(options.method, 'PUT');
+        return { ...element, rafflePresentation: 'countdown' };
+    });
+
+    settings.render(element, true, [element]);
+    const presentation = $('raffle-presentation');
+    assert.equal(presentation.value, 'shuffle');
+    assert.equal(presentation.disabled, false);
+    presentation.value = 'countdown';
+    presentation.change();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(presentation.value, 'countdown');
+    assert.equal(presentation.disabled, false);
+
+    const drawing = { ...element, rafflePresentation: 'countdown', raffle: { phase: 'shuffling' } };
+    settings.render(drawing, true, [drawing]);
+    assert.equal(presentation.disabled, true);
+    assert.equal(requests, 1);
 });

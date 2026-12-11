@@ -5,7 +5,8 @@ const revealMoveMs = 420;
 const revealFadeMs = 600;
 
 export function createRaffleDisplay(content, buttonBox, {
-    interactive, editable, t, send, notify, onPresentationChange, now = () => performance.now()
+    interactive, editable, t, send, notify, onPresentationChange, now = () => performance.now(),
+    serverNow = Date.now
 }) {
     const text = document.createElement('div');
     text.className = 'text-body';
@@ -24,6 +25,7 @@ export function createRaffleDisplay(content, buttonBox, {
     let lastCharacterAt;
     let pendingStop;
     let visible = false;
+    let countdownMode = false;
     let textSample = '';
 
     function updateButton() {
@@ -52,6 +54,22 @@ export function createRaffleDisplay(content, buttonBox, {
         lastCharacterAt = time;
         const interval = initialIntervalMs + (finalIntervalMs - initialIntervalMs) * progress ** 2;
         timer = setTimeout(animate, interval);
+    }
+
+    function renderCountdown() {
+        clearTimeout(timer);
+        timer = undefined;
+        const remaining = Math.min(snapshot.stopsAt - snapshot.startsAt, snapshot.stopsAt - serverNow());
+        textSample = remaining > 0 ? String(Math.ceil(remaining / 1000)) : t('raffle.reveal');
+        if (text.textContent !== textSample) text.textContent = textSample;
+        text.hidden = false;
+        text.setAttribute('aria-hidden', 'false');
+        if (visible && remaining > 0) {
+            timer = setTimeout(() => {
+                timer = undefined;
+                if (content.isConnected) onPresentationChange();
+            }, remaining % 1000 || 1000);
+        }
     }
 
     function createSpan(value, className) {
@@ -115,12 +133,12 @@ export function createRaffleDisplay(content, buttonBox, {
         finally { busy = false; updateButton(); }
     });
 
-    function present(next, show, reducedMotion) {
+    function present(next, show, reducedMotion, countdown) {
         const stateChanged = next?.id !== snapshot?.id;
-        const changed = stateChanged || show !== visible;
+        const changed = stateChanged || show !== visible || countdown !== countdownMode;
         const revealing = visible && show && snapshot?.phase === 'stopped' && next?.phase === 'revealed' &&
             snapshot.drawId === next.drawId;
-        const continuing = visible && show && !reducedMotion && timer !== undefined &&
+        const continuing = !countdown && visible && show && !reducedMotion && timer !== undefined &&
             snapshot?.phase === 'ready' && next?.phase === 'shuffling' &&
             snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount;
         if (next?.phase === 'shuffling' && next.id !== snapshot?.id) shuffleStartedAt = now();
@@ -138,6 +156,7 @@ export function createRaffleDisplay(content, buttonBox, {
         }
         snapshot = next;
         visible = show;
+        countdownMode = countdown;
         updateButton();
         let animateReveal;
         if (changed && !continuing) {
@@ -146,8 +165,10 @@ export function createRaffleDisplay(content, buttonBox, {
             lastCharacterAt = undefined;
             text.style.removeProperty('--raffle-reveal-delay');
             text.style.removeProperty('--raffle-reveal-fade');
-            textSample = snapshot?.labels?.join('\n') ??
-                (snapshot ? Array(snapshot.effectiveWinnerCount).fill('…').join('\n') : '');
+            textSample = snapshot?.labels?.join('\n') ?? '';
+            if (countdown && snapshot?.phase === 'stopped') textSample = t('raffle.reveal');
+            if (!countdown && snapshot && !snapshot.labels)
+                textSample = Array(snapshot.effectiveWinnerCount).fill('…').join('\n');
             if (revealing && !reducedMotion && snapshot.hintRanges?.length === snapshot.labels?.length &&
                 snapshot.hintRanges?.length > 0) {
                 animateReveal = showRevealedNames(snapshot.labels, snapshot.hintRanges);
@@ -157,16 +178,18 @@ export function createRaffleDisplay(content, buttonBox, {
                 text.textContent = textSample;
             }
             text.hidden = !textSample;
-            text.setAttribute('aria-hidden', String(!snapshot?.labels));
-            if (show && !reducedMotion) animate();
+            text.setAttribute('aria-hidden', String(!textSample || (!countdown && !snapshot?.labels)));
+            if (show && !countdown && !reducedMotion) animate();
         }
+        if (countdown && snapshot?.phase === 'shuffling') renderCountdown();
         return animateReveal;
     }
 
-    return (next, connected, show) => {
+    return (next, connected, show, presentation) => {
         connection = connected;
         const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const sameDrawStop = visible && show && !reducedMotion && snapshot?.phase === 'shuffling' &&
+        const countdown = next?.phase === 'ready' || !next ? presentation === 'countdown' : next.isCountdown === true;
+        const sameDrawStop = !countdown && visible && show && !reducedMotion && snapshot?.phase === 'shuffling' &&
             next?.phase === 'stopped' && snapshot.drawId === next.drawId;
         const hold = sameDrawStop && lastCharacterAt !== undefined ? lastCharacterAt + finalIntervalMs - now() : 0;
         let animateReveal;
@@ -178,7 +201,7 @@ export function createRaffleDisplay(content, buttonBox, {
                     timer = undefined;
                     pendingStop = undefined;
                     if (!content.isConnected) return;
-                    present(next, show, reducedMotion);
+                    present(next, show, reducedMotion, countdown);
                     onPresentationChange();
                 }, hold);
             }
@@ -189,12 +212,12 @@ export function createRaffleDisplay(content, buttonBox, {
                 timer = undefined;
                 pendingStop = undefined;
             }
-            animateReveal = present(next, show, reducedMotion);
+            animateReveal = present(next, show, reducedMotion, countdown);
         }
         return {
             text: textSample,
             hintRanges: text.firstElementChild ? snapshot?.hintRanges : null,
-            characters: reducedMotion ? null : snapshot?.characters,
+            characters: countdown || reducedMotion ? null : snapshot?.characters,
             rosterId: snapshot?.rosterId,
             winnerCount: snapshot?.effectiveWinnerCount,
             revealed: snapshot?.phase === 'revealed',

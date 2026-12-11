@@ -198,6 +198,25 @@ internal static class BoardArchiveTests
             Assert(!element.Visible && element.CountdownText == "", "Optional fields lost their defaults");
         });
 
+        await Run("Raffle archives preserve countdown and default to shuffle when omitted", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var old = await BoardArchive.RestoreAsync(oldArchive, board);
+            Equal<string?>(null, old.Elements.Single().RafflePresentation);
+
+            saved["rafflePresentation"] = "countdown";
+            using var countdownArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            await BoardArchive.RestoreAsync(countdownArchive, board);
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("countdown", restored.Elements.Single().RafflePresentation);
+            Equal<RaffleSnapshot?>(null, restored.Elements.Single().Raffle);
+        });
+
         await Run("Legacy text, clocks and alarms retain manual sizing when auto-fit is omitted", async () =>
         {
             foreach (var kind in new[] { "text", "clock", "alarm" })

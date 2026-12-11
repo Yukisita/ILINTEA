@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRaffleDisplay } from '../src/ILINTEA/wwwroot/raffle.js';
 
-test('raffle presentation handles delayed results, other screens and repeated clicks', async t => {
+function setup(t) {
     const createNode = () => ({
         isConnected: true,
         style: { removeProperty() {} },
@@ -43,16 +43,22 @@ test('raffle presentation handles delayed results, other screens and repeated cl
         time = to;
     }
 
-    function createScreen(send) {
+    function createScreen(send, onChange = () => {}) {
         let text, button, changes = 0;
         const display = createRaffleDisplay({ isConnected: true, append: node => { text = node; } },
             { append: node => { button = node; } }, {
                 interactive: true, t: key => key, now: () => time, send,
-                onPresentationChange: () => { changes++; }
+                serverNow: () => time,
+                onPresentationChange: () => { changes++; onChange(); }
             });
         return { display, text, button, changes: () => changes };
     }
 
+    return { advance, createScreen, timers };
+}
+
+test('raffle presentation handles delayed results, other screens and repeated clicks', async t => {
+    const { advance, createScreen, timers } = setup(t);
     const base = { rosterId: 'roster', effectiveWinnerCount: 1 };
     const ready = { ...base, id: 'ready', phase: 'ready', characters: ['A'] };
     const drawing = { ...ready, id: 'round', drawId: 'round', phase: 'shuffling', startsAt: 10_000, stopsAt: 13_000 };
@@ -125,4 +131,55 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.equal(operator.button.disabled, false);
     await operator.button.click();
     assert.deepEqual(actions, ['reveal', 'next']);
+});
+
+test('countdown uses the server deadline and keeps winners hidden until reveal', async t => {
+    const { advance, createScreen } = setup(t);
+    globalThis.matchMedia = () => ({ matches: true });
+    const actions = [];
+    const operator = createScreen(async (_id, action) => { actions.push(action); }, () => render());
+    const base = { rosterId: 'roster', effectiveWinnerCount: 2 };
+    const ready = { ...base, id: 'ready', phase: 'ready', characters: ['A'] };
+    const drawing = { ...base, id: 'draw', drawId: 'draw', phase: 'shuffling', isCountdown: true, startsAt: 0, stopsAt: 3000 };
+    const stopped = { ...drawing, id: 'stopped', phase: 'stopped' };
+    const revealed = { ...stopped, id: 'revealed', phase: 'revealed', labels: ['Ada', 'Mei'] };
+    let snapshot = ready;
+    const render = () => operator.display(snapshot, true, true, 'countdown');
+
+    render();
+    assert.equal(operator.text.hidden, true);
+    assert.equal(operator.button.disabled, false);
+    await operator.button.click();
+    assert.deepEqual(actions, ['start']);
+
+    snapshot = drawing;
+    render();
+    assert.equal(operator.text.textContent, '3');
+    assert.equal(operator.button.disabled, true);
+    advance(1000);
+    assert.equal(operator.text.textContent, '2');
+    advance(2000);
+    assert.equal(operator.text.textContent, '1');
+
+    const late = createScreen();
+    late.display(drawing, true, true, 'countdown');
+    assert.equal(late.text.textContent, '1');
+    advance(3000);
+    assert.equal(operator.text.textContent, 'raffle.reveal');
+    assert.equal(operator.button.disabled, true);
+
+    snapshot = stopped;
+    render();
+    assert.equal(operator.button.disabled, false);
+    await operator.button.click();
+    assert.deepEqual(actions, ['start', 'reveal']);
+
+    snapshot = revealed;
+    render();
+    assert.equal(operator.text.textContent, 'Ada\nMei');
+    assert.equal(operator.button.disabled, true);
+    operator.display(revealed, true, true, 'shuffle');
+    assert.equal(operator.text.textContent, 'Ada\nMei');
+    operator.display({ ...ready, id: 'next' }, true, true, 'countdown');
+    assert.equal(operator.text.hidden, true);
 });

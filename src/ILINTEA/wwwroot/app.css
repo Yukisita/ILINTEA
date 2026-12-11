@@ -194,7 +194,7 @@ body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 
 #raffle-form p { margin: 6px 0; }
 .raffle-roster-summary { font-size: 14px; overflow-wrap: anywhere; }
-.raffle-winner-count-row {
+.raffle-setting-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px;
 }
 .raffle-review ol {

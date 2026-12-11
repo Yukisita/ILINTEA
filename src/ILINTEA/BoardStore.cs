@@ -43,6 +43,23 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
+    internal BoardSnapshot? SetRafflePresentation(Guid elementId, Guid? expectedId, string? presentation)
+    {
+        lock (gate)
+        {
+            var index = elements.FindIndex(item => item.Id == elementId && item.Kind == "raffle");
+            var raffle = raffles.GetValueOrDefault(elementId)?.Snapshot;
+            if (index < 0 || raffle?.Id != expectedId || raffle?.Phase is "shuffling" or "stopped")
+                return null;
+            if (elements[index].RafflePresentation != presentation)
+            {
+                elements[index] = elements[index] with { RafflePresentation = presentation };
+                Publish();
+            }
+            return SnapshotCore();
+        }
+    }
+
     internal BoardSnapshot? ControlRaffle(Guid elementId, Guid id, string action)
     {
         lock (gate)
@@ -51,7 +68,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             var element = elements.Find(item => item.Id == elementId);
             if (element is not { Visible: true } || element.DisplaySchedule?.At > now ||
                 !raffles.TryGetValue(elementId, out var raffle)) return null;
-            var delay = raffle.Control(id, action, now);
+            var delay = raffle.Control(id, action, now, element.RafflePresentation == Raffle.Countdown);
             if (delay is null) return null;
             if (delay > TimeSpan.Zero) _ = FinishRaffleAsync(elementId, raffle.Snapshot!.Id, delay.Value);
             Publish();
