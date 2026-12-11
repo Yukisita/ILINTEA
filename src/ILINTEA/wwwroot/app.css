@@ -74,6 +74,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   --control-padding-block: 3px;
   --control-line-height: 17px;
 }
+#highlight-screen, #toggle-visibility { min-height: calc(2 * var(--control-height)); }
 body:not(.viewer) .navbar { padding-block: 5px; }
 body:not(.viewer) .navbar-button { font-size: var(--control-font-size); }
 body:not(.viewer) .brand { font-size: 16px; }
@@ -178,7 +179,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .display-state.visible { background: var(--success-soft); color: var(--success); }
 .display-state.waiting { background: var(--warning-soft); color: var(--warning); }
 .visibility-actions { flex: none; margin-top: 4px; }
-.visibility-actions button { width: 100%; }
+#toggle-visibility { width: 100%; font-size: 16px; line-height: 1.5; }
 .display-schedule { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .delay-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; margin-top: 4px; }
 .delay-inputs button { grid-column: 1 / -1; }
