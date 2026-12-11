@@ -216,7 +216,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 Playback = playback,
                 RaffleButton = current.RaffleButton is { } button ? new(
                     patch.RaffleButtonX ?? button.X, patch.RaffleButtonY ?? button.Y,
-                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height) : null,
+                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height,
+                    patch.RaffleButtonBackgroundColor ?? button.BackgroundColor) : null,
                 // Showing an alarm must retain its deadline; hiding it disarms it immediately.
                 DisplaySchedule = patch.Visible is not null ? null : current.DisplaySchedule,
                 AlarmSchedule = patch.Visible is false ? null : current.AlarmSchedule

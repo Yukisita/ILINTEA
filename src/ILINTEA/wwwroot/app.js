@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-background-color';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=position-and-background';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -116,8 +116,11 @@ function effectiveElement(element) {
     if (patch.visible !== undefined) result.displaySchedule = null;
     if (patch.visible === false) result.alarmSchedule = null;
     if (element.raffleButton) {
-        result.raffleButton = clampLayout(Object.fromEntries(Object.entries(raffleButtonFields)
-            .map(([key, field]) => [key, patch[field] ?? element.raffleButton[key]])));
+        const button = element.raffleButton;
+        const position = Object.fromEntries(Object.entries(raffleButtonFields)
+            .map(([key, field]) => [key, patch[field] ?? button[key]]));
+        result.raffleButton = clampLayout({ ...position,
+            backgroundColor: patch.raffleButtonBackgroundColor ?? button.backgroundColor });
     }
     return clampLayout(result);
 }
@@ -248,6 +251,7 @@ function renderElement(node, element, editable, limits, layer) {
         box.style.top = `${button.y - element.y}px`;
         box.style.width = `${button.width}px`;
         box.style.height = `${button.height}px`;
+        box.style.setProperty('--raffle-button-background', button.backgroundColor ?? 'transparent');
         box.style.setProperty('--raffle-button-font-size', `${Math.max(12, Math.min(button.width / 5.5, button.height * .46, 120))}px`);
         box.classList.toggle('raffle-button-selected', buttonSelected);
         if (editable) box.lastElementChild.hidden = !buttonSelected;
@@ -372,7 +376,29 @@ function renderPositionLimits(layout, prefix = '') {
 }
 
 function raffleButtonPatch(layout) {
-    return Object.fromEntries(Object.entries(layout).map(([key, value]) => [raffleButtonFields[key], value]));
+    return Object.fromEntries(Object.entries(raffleButtonFields)
+        .filter(([key]) => Object.hasOwn(layout, key))
+        .map(([key, field]) => [field, layout[key]]));
+}
+
+function renderBackgroundColor(prefix, value = 'transparent') {
+    const input = $(`${prefix}-background-color`);
+    const transparent = value === 'transparent';
+    $(`${prefix}-background-mode`).value = transparent ? 'transparent' : 'custom';
+    input.hidden = transparent;
+    if (document.activeElement !== input) input.value = transparent ? input.defaultValue : value;
+}
+
+function bindBackgroundColor(prefix, property) {
+    const input = $(`${prefix}-background-color`);
+    $(`${prefix}-background-mode`).addEventListener('change', (event) => {
+        if (!selectedId) return;
+        queuePatch(selectedId, { [property]: event.target.value === 'transparent' ? 'transparent' : input.value });
+    });
+    input.addEventListener('input', () => {
+        if (selectedId) queuePatch(selectedId, { [property]: input.value });
+    });
+    input.addEventListener('blur', () => setTimeout(renderProperties, 0));
 }
 
 function renderProperties() {
@@ -400,12 +426,8 @@ function renderProperties() {
     $('clock-settings').hidden = element.kind !== 'clock';
     $('replace-image').disabled = !connected || settingsBusy || imageBusy;
     $('type-fields').hidden = element.kind === 'image';
-    const background = $('element-background-color');
-    const transparent = (element.backgroundColor ?? 'transparent') === 'transparent';
-    $('element-background-mode').value = transparent ? 'transparent' : 'custom';
-    background.hidden = transparent;
-    if (document.activeElement !== background)
-        background.value = transparent ? background.defaultValue : element.backgroundColor;
+    renderBackgroundColor('element', element.backgroundColor);
+    if (button) renderBackgroundColor('raffle-button', button.backgroundColor);
     $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
     $('font-size').disabled = element.autoFit === true && autoFitKinds.includes(element.kind);
     for (const [id, property] of Object.entries(fields)) {
@@ -1012,15 +1034,8 @@ if (!viewer) {
     $('add-text').addEventListener('click', () => addElement('text'));
     $('add-alarm').addEventListener('click', () => addElement('alarm'));
     $('add-raffle').addEventListener('click', () => addElement('raffle'));
-    const background = $('element-background-color');
-    $('element-background-mode').addEventListener('change', (event) => {
-        if (!selectedId) return;
-        queuePatch(selectedId, { backgroundColor: event.target.value === 'transparent' ? 'transparent' : background.value });
-    });
-    background.addEventListener('input', () => {
-        if (selectedId) queuePatch(selectedId, { backgroundColor: background.value });
-    });
-    background.addEventListener('blur', () => setTimeout(renderProperties, 0));
+    bindBackgroundColor('element', 'backgroundColor');
+    bindBackgroundColor('raffle-button', 'raffleButtonBackgroundColor');
     bindFilePicker($('add-image'), $('image-file'), uploadImage);
     bindFilePicker($('replace-image'), $('replacement-image-file'), uploadImage, {
         getTarget: () => selectedElement()?.kind === 'image' ? selectedId : null,

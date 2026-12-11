@@ -26,6 +26,8 @@ layer order, from front to back.
 Each element can specify its own `backgroundColor` as `transparent` or a
 six-digit hex color such as `#123456`. Older archives with no element background
 color restore it as transparent.
+Raffle elements also store a separate `raffleButton.backgroundColor` for the
+control button, using the same values and default.
 
 Script elements omit `text` when saving and instead specify
 `scriptFile: "scripts/{elementId:N}.txt"`. The reference must match the element's

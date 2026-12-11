@@ -240,6 +240,41 @@ internal static class BoardArchiveTests
             Equal<RaffleSnapshot?>(null, restored.Elements.Single().Raffle);
         });
 
+        await Run("Raffle button backgrounds are independent and survive layout changes and archives", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["backgroundColor"] = "#123456";
+            saved["raffleButton"] = JsonNode.Parse("""{"x":1000,"y":250,"width":232,"height":112}""");
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var original = (await BoardArchive.RestoreAsync(oldArchive, board)).Elements.Single();
+            Equal("transparent", original.RaffleButton!.BackgroundColor);
+
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "#987654"));
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonX: 900));
+            board.UpdateCanvas(new("9:16", null));
+            var expectedButton = board.Snapshot().Elements.Single().RaffleButton!;
+            Equal("#987654", expectedButton.BackgroundColor);
+
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(exported, new BoardStore())).Elements.Single();
+            Equal(expectedButton, restored.RaffleButton!);
+            Equal("#123456", restored.BackgroundColor);
+
+            var clear = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "transparent");
+            Assert(clear.IsValid() && !(clear with { RaffleButtonBackgroundColor = "red" }).IsValid(),
+                "Button background patch validation did not match element backgrounds");
+            Equal("transparent", board.Update(original.Id, clear)!.RaffleButton!.BackgroundColor);
+
+            saved["raffleButton"]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
         await Run("Legacy text, clocks and alarms retain manual sizing when auto-fit is omitted", async () =>
         {
             foreach (var kind in new[] { "text", "clock", "alarm" })

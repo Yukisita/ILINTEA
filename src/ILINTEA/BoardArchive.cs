@@ -43,7 +43,8 @@ public static class BoardArchive
             return element.Kind == "raffle"
                 ? RaffleButtonLayout.Default.Scale(canvas.Width / 1280, canvas.Height / 720).Clamp(canvas) : null;
         if (element.Kind != "raffle" || !double.IsFinite(button.X) || !double.IsFinite(button.Y) ||
-            !double.IsFinite(button.Width) || !double.IsFinite(button.Height) || button.Clamp(canvas) != button)
+            !double.IsFinite(button.Width) || !double.IsFinite(button.Height) || button.Clamp(canvas) != button ||
+            button.BackgroundColor is null || !PatchValidation.IsBackgroundColorValid(button.BackgroundColor))
             throw new BoardArchiveException("errors.settingsFileFormat");
         return button;
     }
