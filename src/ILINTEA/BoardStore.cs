@@ -12,6 +12,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
     private readonly List<Element> elements = [];
     private readonly Dictionary<Guid, ImageData> images = [];
     private readonly Dictionary<Guid, Channel<BoardSnapshot>> subscribers = [];
+    private readonly Dictionary<Guid, Raffle> raffles = [];
     private long revision;
     private CanvasSettings canvas = new();
     private ScreenHighlight? highlight;
@@ -19,6 +20,52 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
     public BoardSnapshot Snapshot()
     {
         lock (gate) return SnapshotCore();
+    }
+
+    internal RaffleRosterReview? ReviewRaffleRoster(Guid elementId)
+    {
+        lock (gate) return raffles.GetValueOrDefault(elementId)?.Review();
+    }
+
+    internal BoardSnapshot? ConfigureRaffle(Guid elementId, Guid? expectedId, RaffleCsv? roster, int? winnerCount,
+        bool confirmVisible = false)
+    {
+        lock (gate)
+        {
+            var element = elements.Find(item => item.Id == elementId && item.Kind == "raffle");
+            if (element is null || (roster is null && !confirmVisible && element.Visible &&
+                !(element.DisplaySchedule?.At > clock.GetUtcNow()))) return null;
+            var raffle = raffles.GetValueOrDefault(elementId) ?? new();
+            if (!raffle.Configure(expectedId, roster, winnerCount)) return null;
+            raffles[elementId] = raffle;
+            Publish();
+            return SnapshotCore();
+        }
+    }
+
+    internal BoardSnapshot? ControlRaffle(Guid elementId, Guid id, string action)
+    {
+        lock (gate)
+        {
+            var now = clock.GetUtcNow();
+            var element = elements.Find(item => item.Id == elementId);
+            if (element is not { Visible: true } || element.DisplaySchedule?.At > now ||
+                !raffles.TryGetValue(elementId, out var raffle)) return null;
+            var delay = raffle.Control(id, action, now);
+            if (delay is null) return null;
+            if (delay > TimeSpan.Zero) _ = FinishRaffleAsync(elementId, raffle.Snapshot!.Id, delay.Value);
+            Publish();
+            return SnapshotCore();
+        }
+    }
+
+    private async Task FinishRaffleAsync(Guid elementId, Guid id, TimeSpan delay)
+    {
+        await Task.Delay(delay, clock);
+        lock (gate)
+        {
+            if (raffles.TryGetValue(elementId, out var raffle) && raffle.Finish(id)) Publish();
+        }
     }
 
     public BoardSnapshot HighlightScreen()
@@ -70,6 +117,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             elements.Clear();
             elements.AddRange(restored.Select(item => item.Original with { Id = item.Id }));
             images.Clear();
+            raffles.Clear();
             foreach (var image in restoredImages) images.Add(image.Key, image.Value);
             Publish();
             return SnapshotCore();
@@ -111,8 +159,10 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 "script" => new Element(Guid.NewGuid(), kind, 80, 140, 1120, 420, text ?? "", 48, Playback: new()),
                 "alarm" => new Element(Guid.NewGuid(), kind, 80, 520, 960, 160,
                     text ?? "", 40, "#332701", CountdownText: countdownText ?? ""),
+                "raffle" => new Element(Guid.NewGuid(), kind, 80, 120, 900, 360, Align: "center",
+                    RaffleButton: RaffleButtonLayout.Default),
                 _ => new Element(Guid.NewGuid(), kind, 80, 120, 900, 180, "", 56)
-            }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" };
+            }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
             element = ScaleElement(element, canvas.Width / 1280, canvas.Height / 720);
             elements.Insert(0, element);
             if (image is not null) images.Add(element.Id, image);
@@ -138,7 +188,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 Height = patch.Height ?? current.Height,
                 Text = patch.Text ?? current.Text,
                 FontSize = patch.FontSize ?? current.FontSize,
-                AutoFit = current.Kind is "text" or "clock" or "alarm" && (patch.AutoFit ?? current.AutoFit),
+                AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
@@ -146,6 +196,9 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 ClockHourFormat = patch.ClockHourFormat ?? current.ClockHourFormat,
                 ClockShowSeconds = patch.ClockShowSeconds ?? current.ClockShowSeconds,
                 Playback = playback,
+                RaffleButton = current.RaffleButton is { } button ? new(
+                    patch.RaffleButtonX ?? button.X, patch.RaffleButtonY ?? button.Y,
+                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height) : null,
                 // Showing an alarm must retain its deadline; hiding it disarms it immediately.
                 DisplaySchedule = patch.Visible is not null ? null : current.DisplaySchedule,
                 AlarmSchedule = patch.Visible is false ? null : current.AlarmSchedule
@@ -177,6 +230,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         {
             if (elements.RemoveAll(element => element.Id == id) == 0) return false;
             images.Remove(id);
+            raffles.Remove(id);
             Publish();
             return true;
         }
@@ -299,7 +353,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         X = element.X * scaleX,
         Y = element.Y * scaleY,
         Width = element.Width * scaleX,
-        Height = element.Height * scaleY
+        Height = element.Height * scaleY,
+        RaffleButton = element.RaffleButton?.Scale(scaleX, scaleY)
     });
 
     private Element ClampElementBounds(Element element)
@@ -310,15 +365,17 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         {
             X = Math.Clamp(element.X, 0, canvas.Width - width),
             Y = Math.Clamp(element.Y, 0, canvas.Height - height),
-            Width = width, Height = height
+            Width = width, Height = height,
+            RaffleButton = element.RaffleButton?.Clamp(canvas)
         };
     }
 
     private BoardSnapshot SnapshotCore()
     {
         var now = clock.GetUtcNow();
-        return new(revision, now.ToUnixTimeMilliseconds(), elements.ToArray(), canvas,
-            highlight?.Until > now ? highlight : null);
+        return new(revision, now.ToUnixTimeMilliseconds(), elements.Select(element =>
+            raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element).ToArray(),
+            canvas, highlight?.Until > now ? highlight : null);
     }
 
     private void Publish()

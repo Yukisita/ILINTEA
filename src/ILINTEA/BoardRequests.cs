@@ -21,10 +21,13 @@ public record CanvasPatch(string? AspectRatio, string? BackgroundColor)
 
 public record ElementPatch(double? X, double? Y, double? Width, double? Height, string? Text,
     int? FontSize, string? Color, string? Align, bool? Visible, string? CountdownText = null,
-    int? ClockHourFormat = null, bool? ClockShowSeconds = null, bool? AutoFit = null)
+    int? ClockHourFormat = null, bool? ClockShowSeconds = null, bool? AutoFit = null,
+    double? RaffleButtonX = null, double? RaffleButtonY = null,
+    double? RaffleButtonWidth = null, double? RaffleButtonHeight = null)
 {
     public bool IsValid() =>
-        new[] { X, Y, Width, Height }.All(value => value is null || double.IsFinite(value.Value)) &&
+        new[] { X, Y, Width, Height, RaffleButtonX, RaffleButtonY, RaffleButtonWidth, RaffleButtonHeight }
+            .All(value => value is null || double.IsFinite(value.Value)) &&
         (Text is null || UploadLimits.TextFits(Text)) &&
         (CountdownText is null || UploadLimits.TextFits(CountdownText)) &&
         (FontSize is null or >= 12 and <= 160) &&

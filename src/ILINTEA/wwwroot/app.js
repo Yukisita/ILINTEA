@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=20261010-language';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-settings-layout';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -7,7 +7,9 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=20261115-alarm-spacing';
+import { createAutoFitter } from '/auto-fit.js?v=raffle-result-min-size';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-result-scroll';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-shared-roster';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));
@@ -22,6 +24,7 @@ document.title = t('page.title', { mode: t(viewer ? 'navigation.view' : 'navigat
 
 let state = { revision: -1, elements: [] };
 let selectedId = null;
+let selectedRaffleButton = false;
 let connected = false;
 let serverOffset = 0;
 let stageScale = 1;
@@ -52,9 +55,16 @@ const programNodes = new Map();
 const scriptLimits = new Map();
 const programScriptLimits = new Map();
 const autoFitter = createAutoFitter();
-const kinds = { text: 'kind.text', clock: 'kind.clock', image: 'kind.image', script: 'kind.script', alarm: 'kind.alarm' };
+const raffleDisplays = new WeakMap();
+const raffleSettings = viewer ? null : createRaffleSettings({ $, request, acceptState, t, bindFilePicker,
+    elementIsVisible, confirm: message => window.confirm(message) });
+const kinds = { text: 'kind.text', clock: 'kind.clock', image: 'kind.image', script: 'kind.script',
+    alarm: 'kind.alarm', raffle: 'kind.raffle' };
+const autoFitKinds = ['text', 'clock', 'alarm', 'raffle'];
+const raffleButtonFields = { x: 'raffleButtonX', y: 'raffleButtonY', width: 'raffleButtonWidth', height: 'raffleButtonHeight' };
 const maxFileBytes = 1024 ** 3;
 const fields = { text: 'text', 'countdown-text': 'countdownText', 'font-size': 'fontSize', 'auto-fit': 'autoFit', color: 'color', align: 'align', x: 'x', y: 'y', width: 'width', height: 'height', 'clock-hour-format': 'clockHourFormat', 'clock-show-seconds': 'clockShowSeconds' };
+for (const [key, field] of Object.entries(raffleButtonFields)) fields[`raffle-button-${key}`] = field;
 let flipX = false;
 let flipY = false;
 try {
@@ -84,11 +94,20 @@ async function requestResponse(path, options = {}) {
         let message = t('errors.request');
         try {
             const problem = await response.json();
-            message = problem.errorKey && hasTranslation(problem.errorKey) ? t(problem.errorKey) : problem.error || message;
+            message = problem.errorKey && hasTranslation(problem.errorKey)
+                ? t(problem.errorKey, { line: problem.line ?? '?' }) : problem.error || message;
         } catch { /* Non-JSON server error. */ }
-        throw new Error(message);
+        throw Object.assign(new Error(message), { status: response.status });
     }
     return response;
+}
+
+function clampLayout(layout) {
+    layout.width = Math.max(80, Math.min(canvasWidth(), layout.width));
+    layout.height = Math.max(48, Math.min(canvasHeight(), layout.height));
+    layout.x = Math.max(0, Math.min(canvasWidth() - layout.width, layout.x));
+    layout.y = Math.max(0, Math.min(canvasHeight() - layout.height, layout.y));
+    return layout;
 }
 
 function effectiveElement(element) {
@@ -96,11 +115,11 @@ function effectiveElement(element) {
     const result = { ...element, ...patch };
     if (patch.visible !== undefined) result.displaySchedule = null;
     if (patch.visible === false) result.alarmSchedule = null;
-    result.width = Math.max(80, Math.min(canvasWidth(), result.width));
-    result.height = Math.max(48, Math.min(canvasHeight(), result.height));
-    result.x = Math.max(0, Math.min(canvasWidth() - result.width, result.x));
-    result.y = Math.max(0, Math.min(canvasHeight() - result.height, result.y));
-    return result;
+    if (element.raffleButton) {
+        result.raffleButton = clampLayout(Object.fromEntries(Object.entries(raffleButtonFields)
+            .map(([key, field]) => [key, patch[field] ?? element.raffleButton[key]])));
+    }
+    return clampLayout(result);
 }
 
 function selectedElement() {
@@ -133,7 +152,7 @@ function queuePatch(id, patch) {
     editSync.queue(id, patch);
 }
 
-function select(id) {
+function select(id, button = false) {
     if (id !== selectedId) {
         alarmFormDirty = false;
         shownAlarmId = null;
@@ -141,6 +160,7 @@ function select(id) {
     }
     if (id !== selectedId && $('property-fields').contains(document.activeElement)) document.activeElement.blur();
     selectedId = id;
+    selectedRaffleButton = button;
     render();
 }
 
@@ -150,10 +170,21 @@ function createElementNode(element, editable) {
     node.dataset.id = element.id;
     const content = document.createElement('div');
     content.className = 'element-content';
+    node.append(content);
+    let raffleButtonBox;
     if (element.kind === 'text') {
         const text = document.createElement('div');
         text.className = 'text-body';
         content.append(text);
+    }
+    if (element.kind === 'raffle') {
+        raffleButtonBox = document.createElement('div');
+        raffleButtonBox.className = 'raffle-button-box';
+        node.append(raffleButtonBox);
+        raffleDisplays.set(node, createRaffleDisplay(content, raffleButtonBox, {
+            interactive: viewer, editable, t, notify, onPresentationChange: render,
+            send: (id, action) => sendRaffleAction(element.id, id, action)
+        }));
     }
     if (element.kind === 'script') {
         const script = document.createElement('div');
@@ -175,7 +206,6 @@ function createElementNode(element, editable) {
         image.setAttribute('data-i18n-alt', 'image.alt');
         content.append(image);
     }
-    node.append(content);
     if (editable) {
         const handle = document.createElement('button');
         handle.className = 'resize-handle';
@@ -183,6 +213,7 @@ function createElementNode(element, editable) {
         handle.setAttribute('data-i18n-title', 'resize.title');
         handle.setAttribute('aria-label', t('resize.label'));
         handle.setAttribute('data-i18n-aria-label', 'resize.label');
+        if (raffleButtonBox) raffleButtonBox.append(handle.cloneNode(true));
         node.append(handle);
         node.addEventListener('pointerdown', startGesture);
         node.addEventListener('pointermove', moveGesture);
@@ -205,24 +236,39 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.height = `${element.height}px`;
     node.style.color = element.color;
     node.style.textAlign = element.align;
-    node.classList.toggle('selected', editable && element.id === selectedId);
+    const selected = editable && element.id === selectedId;
+    const buttonSelected = selected && element.kind === 'raffle' && selectedRaffleButton;
+    node.classList.toggle('selected', selected && !buttonSelected);
+    if (element.raffleButton) {
+        const box = node.querySelector('.raffle-button-box');
+        const button = element.raffleButton;
+        box.style.left = `${button.x - element.x}px`;
+        box.style.top = `${button.y - element.y}px`;
+        box.style.width = `${button.width}px`;
+        box.style.height = `${button.height}px`;
+        box.style.setProperty('--raffle-button-font-size', `${Math.max(12, Math.min(button.width / 5.5, button.height * .46, 120))}px`);
+        box.classList.toggle('raffle-button-selected', buttonSelected);
+        if (editable) box.lastElementChild.hidden = !buttonSelected;
+    }
     if (element.kind === 'text') node.firstElementChild.firstElementChild.textContent = element.text;
     if (element.kind === 'image') {
         const image = node.firstElementChild.firstElementChild;
         if (image.getAttribute('src') !== element.imageUrl) image.src = element.imageUrl;
     }
     if (element.kind === 'alarm') renderAlarmElement(node, element, editable);
+    else if (element.kind === 'raffle') renderRaffleElement(node, element);
     else autoFitter.fit(node, element, { locale });
     if (element.kind === 'script') {
         const script = node.firstElementChild.firstElementChild;
         if (script.textContent !== element.text) script.textContent = element.text;
         if (!node.hidden) limits.set(element.id, Math.max(0, script.scrollHeight - element.height));
     }
-    if (editable) node.lastElementChild.hidden = element.id !== selectedId;
+    if (editable) node.lastElementChild.hidden = !selected || buttonSelected;
 }
 
 function render() {
     renderConnectionStatus();
+    raffleSettings?.render(selectedElement(), connected, state.elements);
     resizeStage();
     if (!viewer) renderSettingsControls();
     if (!viewer) renderCanvasControls();
@@ -316,6 +362,17 @@ async function moveElement(id, offset) {
     finally { orderBusy = false; renderList(); }
 }
 
+function renderPositionLimits(layout, prefix = '') {
+    $(`${prefix}x`).max = canvasWidth() - layout.width;
+    $(`${prefix}y`).max = canvasHeight() - layout.height;
+    $(`${prefix}width`).max = canvasWidth();
+    $(`${prefix}height`).max = canvasHeight();
+}
+
+function raffleButtonPatch(layout) {
+    return Object.fromEntries(Object.entries(layout).map(([key, value]) => [raffleButtonFields[key], value]));
+}
+
 function renderProperties() {
     const element = selectedElement();
     $('property-fields').hidden = !element;
@@ -323,10 +380,12 @@ function renderProperties() {
     $('selection-empty').hidden = !!element;
     $('property-title').textContent = element ? t('properties.kindTitle', { kind: t(kinds[element.kind]) }) : t('properties.title');
     if (!element) return;
-    $('x').max = canvasWidth() - element.width;
-    $('y').max = canvasHeight() - element.height;
-    $('width').max = canvasWidth();
-    $('height').max = canvasHeight();
+    const button = element.raffleButton;
+    $('element-position-title').textContent = t(button ? 'raffle.resultPosition' : 'position.title');
+    $('raffle-button-position').hidden = !button;
+    renderPositionLimits(element);
+    if (button) renderPositionLimits(button, 'raffle-button-');
+    const values = button ? { ...element, ...raffleButtonPatch(button) } : element;
     $('text-fields').hidden = !['text', 'script', 'alarm'].includes(element.kind);
     $('alarm-message-fields').hidden = element.kind !== 'alarm';
     $('text-label').textContent = element.kind === 'alarm' ? t('alarm.finishedMessage') : t('properties.text');
@@ -335,16 +394,17 @@ function renderProperties() {
     $('script-fields').hidden = element.kind !== 'script';
     $('script-file-fields').hidden = element.kind !== 'script';
     $('image-fields').hidden = element.kind !== 'image';
+    $('raffle-fields').hidden = element.kind !== 'raffle';
     $('clock-settings').hidden = element.kind !== 'clock';
     $('replace-image').disabled = !connected || settingsBusy || imageBusy;
     $('type-fields').hidden = element.kind === 'image';
-    $('auto-fit-field').hidden = !['text', 'clock', 'alarm'].includes(element.kind);
-    $('font-size').disabled = element.autoFit === true && ['text', 'clock', 'alarm'].includes(element.kind);
+    $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
+    $('font-size').disabled = element.autoFit === true && autoFitKinds.includes(element.kind);
     for (const [id, property] of Object.entries(fields)) {
         const input = $(id);
         if (document.activeElement === input) continue;
         if (input.type === 'checkbox') input.checked = element[property] === true;
-        else input.value = element[property] ?? '';
+        else input.value = values[property] ?? '';
     }
     renderScriptControls();
     renderDisplayControls();
@@ -372,6 +432,17 @@ function renderAlarmElement(node, element, editable) {
     autoFitter.fit(node, element, { locale, alarm });
 }
 
+function renderRaffleElement(node, element) {
+    const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden);
+    autoFitter.fit(node, { ...element, text: raffle.text }, { locale, raffle });
+    if (viewer) {
+        const content = node.firstElementChild;
+        if (node.classList.contains('raffle-result-scroll')) content.tabIndex = 0;
+        else content.removeAttribute('tabindex');
+    }
+    raffle.animateReveal?.();
+}
+
 function updateScheduledVisibility() {
     let changed = false;
     for (const original of state.elements) {
@@ -394,6 +465,7 @@ function updateScheduledVisibility() {
         const hidden = !elementIsVisible(viewer ? element : original);
         if (!output || output.hidden === hidden) continue;
         output.hidden = hidden;
+        if (element.kind === 'raffle') renderRaffleElement(output, viewer ? element : original);
         if (!hidden && element.kind === 'script')
             (viewer ? scriptLimits : programScriptLimits).set(element.id, Math.max(0, output.firstElementChild.firstElementChild.scrollHeight - (viewer ? element.height : original.height)));
         changed = true;
@@ -566,10 +638,13 @@ function startGesture(event) {
     const element = state.elements.find((item) => item.id === node.dataset.id);
     if (!element) return;
     event.preventDefault();
-    select(element.id);
+    const button = element.raffleButton && !!event.target.closest('.raffle-button-box');
+    select(element.id, button);
+    const effective = effectiveElement(element);
     gesture = {
         id: element.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
-        element: effectiveElement(element), resize: event.target.classList.contains('resize-handle')
+        element: button ? effective.raffleButton : effective, button,
+        resize: event.target.classList.contains('resize-handle')
     };
     node.setPointerCapture(event.pointerId);
     renderList();
@@ -583,13 +658,14 @@ function moveGesture(event) {
     const dy = (event.clientY - gesture.startY) / stageScale;
     const { element, id, resize } = gesture;
     const clamp = (value, min, max) => Math.round(Math.max(min, Math.min(max, value)));
-    queuePatch(id, resize ? {
+    const patch = resize ? {
         width: clamp(element.width + dx, 80, canvasWidth() - element.x),
         height: clamp(element.height + dy, 48, canvasHeight() - element.y)
     } : {
         x: clamp(element.x + dx, 0, canvasWidth() - element.width),
         y: clamp(element.y + dy, 0, canvasHeight() - element.height)
-    });
+    };
+    queuePatch(id, gesture.button ? raffleButtonPatch(patch) : patch);
     // Limit live drag updates to about ten per second without waiting for the drag to finish.
     if (!editSync.sending && performance.now() - (gesture.lastSent || 0) > 100) {
         gesture.lastSent = performance.now();
@@ -728,6 +804,17 @@ function acceptState(snapshot) {
 
 async function refreshBoard() { acceptState(await request('/api/board')); }
 
+async function sendRaffleAction(elementId, id, action) {
+    try {
+        acceptState(await request(`/api/raffle/${elementId}/${id}/${action}`, { method: 'POST' }));
+    } catch (error) {
+        if (error.status !== 409) throw error;
+        await refreshBoard();
+        const current = state.elements.find(element => element.id === elementId);
+        if (current?.raffle?.id === id) throw error;
+    }
+}
+
 function settingsActionBusy() {
     return canvasActionBusy() || addBusy || displayBusy || scriptBusy || imageBusy || alarmSaving || orderBusy || highlightBusy;
 }
@@ -736,7 +823,7 @@ function renderSettingsControls() {
     const busy = settingsActionBusy();
     $('download-settings').disabled = busy;
     $('upload-settings').disabled = busy;
-    for (const id of ['add-clock', 'add-text', 'add-alarm']) $(id).disabled = !connected || settingsBusy || addBusy;
+    for (const id of ['add-clock', 'add-text', 'add-alarm', 'add-raffle']) $(id).disabled = !connected || settingsBusy || addBusy;
     $('add-image').disabled = !connected || settingsBusy || imageBusy;
     $('add-script').disabled = !connected || settingsBusy || scriptBusy;
 }
@@ -806,6 +893,14 @@ function setConnection(value) {
     const changed = connected !== value;
     connected = value;
     renderConnectionStatus();
+    if (changed) {
+        raffleSettings?.render(selectedElement(), connected, state.elements);
+        if (viewer) {
+            for (const element of state.elements) {
+                if (element.kind === 'raffle' && nodes.has(element.id)) renderRaffleElement(nodes.get(element.id), element);
+            }
+        }
+    }
     if (!viewer) {
         renderSettingsControls();
         renderCanvasControls();
@@ -907,6 +1002,7 @@ if (!viewer) {
     $('add-clock').addEventListener('click', () => addElement('clock'));
     $('add-text').addEventListener('click', () => addElement('text'));
     $('add-alarm').addEventListener('click', () => addElement('alarm'));
+    $('add-raffle').addEventListener('click', () => addElement('raffle'));
     bindFilePicker($('add-image'), $('image-file'), uploadImage);
     bindFilePicker($('replace-image'), $('replacement-image-file'), uploadImage, {
         getTarget: () => selectedElement()?.kind === 'image' ? selectedId : null,

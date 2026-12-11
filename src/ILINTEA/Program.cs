@@ -82,6 +82,14 @@ foreach (var noticeFile in new[] { "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "AD
 
 app.MapGet("/api/app-info", () => new { version });
 app.MapGet("/api/board", (BoardStore board) => board.Snapshot());
+var raffleRoutes = app.MapGroup("/api/raffle/{elementId:guid}");
+raffleRoutes.MapPut("/roster", ImportRaffleRoster);
+raffleRoutes.MapGet("/roster-file", ReviewRaffleRoster);
+raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winnerCount,
+    Guid expectedId, bool confirmVisible = false) =>
+    RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
+raffleRoutes.MapPost("/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
+    RaffleResult(board.ControlRaffle(elementId, id, action)));
 app.MapPost("/api/highlight", (BoardStore board) => board.HighlightScreen());
 app.MapDelete("/api/highlight/{id:guid}", (Guid id, BoardStore board) =>
 {
@@ -178,7 +186,7 @@ app.Map("/api/events", async (HttpContext context, BoardStore board) =>
 
 app.MapPost("/api/elements", (CreateElement request, BoardStore board) =>
 {
-    if (request.Kind is not ("text" or "clock" or "script" or "alarm"))
+    if (request.Kind is not ("text" or "clock" or "script" or "alarm" or "raffle"))
         return Results.BadRequest(I18n.Error("errors.elementKind"));
     if (request.Kind == "script" && (string.IsNullOrWhiteSpace(request.Text) || !UploadLimits.TextFits(request.Text)))
         return Results.BadRequest(I18n.Error("errors.scriptContent"));
@@ -333,6 +341,49 @@ static FileStream CreateTemporaryFile() => new(
     Path.Combine(Path.GetTempPath(), $"ILINTEA-{Guid.NewGuid():N}.tmp"),
     FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
     FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+
+static IResult RaffleResult(BoardSnapshot? snapshot) => snapshot is { } state
+    ? Results.Ok(state) : Results.Conflict(I18n.Error("raffle.stateChanged"));
+
+static IResult ReviewRaffleRoster(HttpContext context, BoardStore board, Guid elementId)
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var review = board.ReviewRaffleRoster(elementId);
+    return review is null ? Results.NotFound() : Results.Ok(review);
+}
+
+static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore board, Guid elementId, Guid? expectedId)
+{
+    const long maxBodyBytes = RaffleCsv.MaxBytes + 16 * 1024;
+    if (request.ContentLength > maxBodyBytes) return Results.BadRequest(I18n.Error("raffle.csvSize"));
+    if (!request.HasFormContentType) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
+    if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodyLimit)
+        bodyLimit.MaxRequestBodySize = maxBodyBytes;
+
+    try
+    {
+        var token = request.HttpContext.RequestAborted;
+        var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = RaffleCsv.MaxBytes }, token);
+        var file = form.Files.GetFile("file");
+        if (file is null) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
+        var roster = await RaffleCsv.ReadAsync(file, token);
+        var snapshot = board.ConfigureRaffle(elementId, expectedId, roster, null);
+        return snapshot is null ? RaffleResult(null)
+            : Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
+    }
+    catch (RaffleCsvException exception)
+    {
+        return Results.BadRequest(new { error = I18n.Text(exception.ErrorKey), errorKey = exception.ErrorKey, line = exception.Line });
+    }
+    catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+    {
+        return Results.BadRequest(I18n.Error("raffle.csvSize"));
+    }
+    catch (InvalidDataException)
+    {
+        return Results.BadRequest(I18n.Error("raffle.csvUpload"));
+    }
+}
 
 static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board, CancellationToken cancellationToken)
 {

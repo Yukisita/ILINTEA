@@ -4,9 +4,25 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     string Text = "", int FontSize = 64, string Color = "#ffffff", string Align = "left", bool Visible = true,
     ScriptPlayback? Playback = null, DisplaySchedule? DisplaySchedule = null, string CountdownText = "",
     long ImageRevision = 0, AlarmSchedule? AlarmSchedule = null,
-    int ClockHourFormat = 24, bool ClockShowSeconds = true, bool AutoFit = false)
+    int ClockHourFormat = 24, bool ClockShowSeconds = true, bool AutoFit = false, RaffleSnapshot? Raffle = null,
+    RaffleButtonLayout? RaffleButton = null)
 {
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
+}
+
+public record RaffleButtonLayout(double X, double Y, double Width, double Height)
+{
+    internal static RaffleButtonLayout Default { get; } = new(1000, 250, 232, 112);
+
+    internal RaffleButtonLayout Scale(double scaleX, double scaleY) =>
+        new(X * scaleX, Y * scaleY, Width * scaleX, Height * scaleY);
+
+    internal RaffleButtonLayout Clamp(CanvasSettings canvas)
+    {
+        var width = Math.Clamp(Width, 80, canvas.Width);
+        var height = Math.Clamp(Height, 48, canvas.Height);
+        return new(Math.Clamp(X, 0, canvas.Width - width), Math.Clamp(Y, 0, canvas.Height - height), width, height);
+    }
 }
 
 public record ScriptPlayback(double Speed = 30, double Offset = 0, DateTimeOffset? StartedAt = null)
@@ -27,3 +43,12 @@ public record CanvasSettings(string AspectRatio = "16:9", string BackgroundColor
 
 public record BoardSnapshot(long Revision, long ServerTime, Element[] Elements, CanvasSettings Canvas,
     ScreenHighlight? Highlight = null);
+
+public record RaffleSnapshot(Guid Id, string Phase, int CandidateCount, int WinnerCount,
+    string[]? Characters = null, string[]? Labels = null, long? StartsAt = null, long? StopsAt = null,
+    RaffleHintRange[]? HintRanges = null, Guid RosterId = default, Guid? DrawId = null)
+{
+    public int EffectiveWinnerCount => Math.Min(WinnerCount, CandidateCount);
+}
+
+public readonly record struct RaffleHintRange(int Start, int Length);
