@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=compact-desktop-ui-4">
-  <script type="module" src="/app.js?v=raffle-countdown"></script>
+  <link rel="stylesheet" href="/app.css?v=element-background-color-2">
+  <script type="module" src="/app.js?v=element-background-color"></script>
 </head>
 <body>
   <header class="navbar">
@@ -104,6 +104,16 @@
               <div class="field-row"><label for="font-size" data-i18n="properties.fontSize"></label><input id="font-size" type="number" min="12" max="160"></div>
               <div class="field-row"><label for="color" data-i18n="properties.color"></label><input id="color" type="color"></div>
               <div class="field-row"><label for="align" data-i18n="properties.align"></label><select id="align"><option value="left" data-i18n="properties.alignLeft"></option><option value="center" data-i18n="properties.alignCenter"></option><option value="right" data-i18n="properties.alignRight"></option></select></div>
+            </div>
+            <div class="field-row element-background-field">
+              <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
+              <div class="element-background-controls">
+                <select id="element-background-mode">
+                  <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                  <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                </select>
+                <input id="element-background-color" type="color" value="#333333" data-i18n-aria-label="properties.backgroundColor" hidden>
+              </div>
             </div>
             <h3 id="element-position-title" data-i18n="position.title"></h3>
             <div class="position-grid">

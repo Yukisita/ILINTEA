@@ -23,6 +23,10 @@ alignment, visibility, `countdownText`, and script speed. For alarms, `countdown
 is the counting message and `text` is the finished message. Array order is the
 layer order, from front to back.
 
+Each element can specify its own `backgroundColor` as `transparent` or a
+six-digit hex color such as `#123456`. Older archives with no element background
+color restore it as transparent.
+
 Script elements omit `text` when saving and instead specify
 `scriptFile: "scripts/{elementId:N}.txt"`. The reference must match the element's
 ID and identify exactly one ZIP entry. Nonempty inline script text, missing or

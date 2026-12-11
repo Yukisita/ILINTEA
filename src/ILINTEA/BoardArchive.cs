@@ -16,7 +16,8 @@ internal sealed record SavedElement(Guid Id, string Kind, double X, double Y, do
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ScriptFile = null,
     bool AutoFit = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RaffleButtonLayout? RaffleButton = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null,
+    string? BackgroundColor = null);
 internal sealed record BoardBackupState(CanvasSettings Canvas, Element[] Elements, Dictionary<Guid, ImageData> Images);
 
 public sealed class BoardArchiveException(string errorKey) : Exception(errorKey)
@@ -58,7 +59,7 @@ public static class BoardArchive
                 element.CountdownText, element.Playback?.Speed ?? 30,
                 element.ClockHourFormat, element.ClockShowSeconds,
                 element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
-                element.RafflePresentation)).ToArray());
+                element.RafflePresentation, element.BackgroundColor)).ToArray());
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         await using (var manifest = archive.CreateEntry(ManifestName, CompressionLevel.Optimal).Open())
             await JsonSerializer.SerializeAsync(manifest, configuration, Json, cancellationToken);
@@ -234,7 +235,7 @@ public static class BoardArchive
                     : saved.ScriptFile is not null || saved.Text is null)
                 || !new ElementPatch(saved.X, saved.Y, saved.Width, saved.Height, saved.Text,
                     saved.FontSize, saved.Color, saved.Align, saved.Visible, saved.CountdownText,
-                    saved.ClockHourFormat, saved.ClockShowSeconds).IsValid()
+                    saved.ClockHourFormat, saved.ClockShowSeconds, BackgroundColor: saved.BackgroundColor).IsValid()
                 || saved.Width < 80 || saved.Height < 48 || saved.X < 0 || saved.Y < 0
                 || saved.Width > canvas.Width || saved.Height > canvas.Height
                 || saved.X > canvas.Width - saved.Width || saved.Y > canvas.Height - saved.Height
@@ -249,7 +250,8 @@ public static class BoardArchive
                 ClockHourFormat: saved.ClockHourFormat, ClockShowSeconds: saved.ClockShowSeconds,
                 AutoFit: saved.Kind is "text" or "clock" or "alarm" or "raffle" && saved.AutoFit,
                 RaffleButton: ReadRaffleButton(saved, canvas),
-                RafflePresentation: saved.RafflePresentation));
+                RafflePresentation: saved.RafflePresentation,
+                BackgroundColor: saved.BackgroundColor ?? "transparent"));
             if (saved.Kind != "image") continue;
             var entry = SingleEntry(archive, ImageName(saved.Id));
             if (entry.Length is <= 0 or > UploadLimits.MaxFileBytes)

@@ -18,7 +18,7 @@ internal static class BoardArchiveTests
             source.Update(text.Id, new(45, 90, 500, 150, "保存\n\"text\" 🌟", 80, "#abcdef", "center", true));
             var time = source.Add("clock")!;
             source.Update(time.Id, new(null, null, null, null, null, null, null, null, null,
-                ClockHourFormat: 12, ClockShowSeconds: false));
+                ClockHourFormat: 12, ClockShowSeconds: false, BackgroundColor: "#2468ac"));
             var image = source.Add("image", new(ImageFixtures.Png, "image/png"))!;
             source.ReplaceImage(image.Id, new(ImageFixtures.Jpeg, "image/jpeg"));
             source.Update(image.Id, new(source.Snapshot().Canvas.Width - 135.1,
@@ -194,8 +194,31 @@ internal static class BoardArchiveTests
             Equal(64, element.FontSize);
             Assert(!element.AutoFit, "Legacy settings enabled auto-fit");
             Equal("#ffffff", element.Color);
+            Equal("transparent", element.BackgroundColor);
             Equal("left", element.Align);
             Assert(!element.Visible && element.CountdownText == "", "Optional fields lost their defaults");
+        });
+
+        await Run("An element background can return to transparent without changing its text color", async () =>
+        {
+            var board = new BoardStore();
+            var alarm = board.Add("alarm")!;
+            Equal("#ffffff", alarm.Color);
+            Equal("transparent", alarm.BackgroundColor);
+            var colored = board.Update(alarm.Id, new(null, null, null, null, null, null, "#332701", null, null,
+                BackgroundColor: "#fff3cd"))!;
+            Equal("#fff3cd", colored.BackgroundColor);
+            var transparent = board.Update(alarm.Id, new(null, null, null, null, null, null, null, null, null,
+                BackgroundColor: "transparent"))!;
+            Equal("transparent", transparent.BackgroundColor);
+            Equal("#332701", transparent.Color);
+        });
+
+        await Run("Invalid element background colors are rejected on import", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
         });
 
         await Run("Raffle archives preserve countdown and default to shuffle when omitted", async () =>

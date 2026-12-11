@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-countdown';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-background-color';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -236,6 +236,7 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.width = `${element.width}px`;
     node.style.height = `${element.height}px`;
     node.style.color = element.color;
+    node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
     node.style.textAlign = element.align;
     const selected = editable && element.id === selectedId;
     const buttonSelected = selected && element.kind === 'raffle' && selectedRaffleButton;
@@ -399,6 +400,12 @@ function renderProperties() {
     $('clock-settings').hidden = element.kind !== 'clock';
     $('replace-image').disabled = !connected || settingsBusy || imageBusy;
     $('type-fields').hidden = element.kind === 'image';
+    const background = $('element-background-color');
+    const transparent = (element.backgroundColor ?? 'transparent') === 'transparent';
+    $('element-background-mode').value = transparent ? 'transparent' : 'custom';
+    background.hidden = transparent;
+    if (document.activeElement !== background)
+        background.value = transparent ? background.defaultValue : element.backgroundColor;
     $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
     $('font-size').disabled = element.autoFit === true && autoFitKinds.includes(element.kind);
     for (const [id, property] of Object.entries(fields)) {
@@ -435,6 +442,7 @@ function renderAlarmElement(node, element, editable) {
 
 function renderRaffleElement(node, element) {
     const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden, element.rafflePresentation);
+    node.classList.toggle('raffle-result-visible', !!raffle.text);
     autoFitter.fit(node, { ...element, text: raffle.text }, { locale, raffle });
     if (viewer) {
         const content = node.firstElementChild;
@@ -1004,6 +1012,15 @@ if (!viewer) {
     $('add-text').addEventListener('click', () => addElement('text'));
     $('add-alarm').addEventListener('click', () => addElement('alarm'));
     $('add-raffle').addEventListener('click', () => addElement('raffle'));
+    const background = $('element-background-color');
+    $('element-background-mode').addEventListener('change', (event) => {
+        if (!selectedId) return;
+        queuePatch(selectedId, { backgroundColor: event.target.value === 'transparent' ? 'transparent' : background.value });
+    });
+    background.addEventListener('input', () => {
+        if (selectedId) queuePatch(selectedId, { backgroundColor: background.value });
+    });
+    background.addEventListener('blur', () => setTimeout(renderProperties, 0));
     bindFilePicker($('add-image'), $('image-file'), uploadImage);
     bindFilePicker($('replace-image'), $('replacement-image-file'), uploadImage, {
         getTarget: () => selectedElement()?.kind === 'image' ? selectedId : null,
