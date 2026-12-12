@@ -159,7 +159,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .stage-viewport { position: relative; flex: none; overflow: hidden; background: #000; box-shadow: 0 2px 8px #0002; }
 .stage { position: absolute; width: 1280px; height: 720px; left: 0; top: 0; background: #000; transform-origin: top left; overflow: hidden; color: #fff; }
 .element { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
-.element:not(.element-raffle), .element-raffle.raffle-result-visible > .element-content {
+.element:not(.element-raffle), .element-raffle.raffle-result-visible {
   background-color: var(--element-background-color, transparent);
 }
 /* 枠線を内側に重ね、文字の自動調整やスクロール領域を維持する。 */
@@ -263,7 +263,7 @@ body:not(.viewer) .raffle-button { pointer-events: none; }
   --button-background: var(--raffle-button-background, transparent); --button-color: inherit; --button-border: transparent; --border-inset: -1px;
   --button-hover: var(--button-background); --button-hover-color: inherit;
   position: absolute; inset: 0;
-  width: 100%; height: 100%; min-height: 0; padding: 4px;
+  width: 100%; height: 100%; min-height: 0; padding: 4px; overflow: hidden;
   font-size: var(--raffle-button-font-size); line-height: 1.15; white-space: normal; overflow-wrap: anywhere;
 }
 .element-raffle .raffle-button:hover:not(:disabled) { text-decoration: underline; }
@@ -299,6 +299,8 @@ textarea { resize: vertical; margin: 4px 0 8px; font-size: var(--control-font-si
 input[type="color"] { padding: 4px; }
 h3 { font-size: 12px; margin: 6px 0 4px; border-top: 1px solid var(--border); padding-top: 4px; font-weight: 500; }
 .position-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.padding-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
+.padding-grid label { min-width: 0; }
 .position-grid input { margin-top: 2px; }
 #clock-settings label + label { margin-top: 6px; }
 #clock-settings select { margin-top: 3px; }

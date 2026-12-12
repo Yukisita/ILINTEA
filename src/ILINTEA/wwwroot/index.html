@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=element-borders">
-  <script type="module" src="/app.js?v=element-borders"></script>
+  <link rel="stylesheet" href="/app.css?v=element-padding">
+  <script type="module" src="/app.js?v=element-padding"></script>
 </head>
 <body>
   <header class="navbar">
@@ -131,6 +131,12 @@
               <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
               <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
             </div>
+            <div class="position-grid padding-grid">
+              <label><span data-i18n="padding.top"></span><input id="element-padding-top" type="number" min="0" max="2147483647" required></label>
+              <label><span data-i18n="padding.bottom"></span><input id="element-padding-bottom" type="number" min="0" max="2147483647" required></label>
+              <label><span data-i18n="padding.left"></span><input id="element-padding-left" type="number" min="0" max="2147483647" required></label>
+              <label><span data-i18n="padding.right"></span><input id="element-padding-right" type="number" min="0" max="2147483647" required></label>
+            </div>
             <div class="appearance-grid">
               <div class="field-row">
                 <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
@@ -162,6 +168,12 @@
               <div class="position-grid">
                 <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
                 <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="80"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="48"></label>
+              </div>
+              <div class="position-grid padding-grid">
+                <label><span data-i18n="padding.top"></span><input id="raffle-button-padding-top" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.bottom"></span><input id="raffle-button-padding-bottom" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.left"></span><input id="raffle-button-padding-left" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.right"></span><input id="raffle-button-padding-right" type="number" min="0" max="2147483647" required></label>
               </div>
               <div class="appearance-grid">
                 <div class="field-row">

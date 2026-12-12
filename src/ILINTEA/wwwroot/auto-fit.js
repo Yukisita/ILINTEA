@@ -40,7 +40,7 @@ export function createAutoFitter() {
                 return;
             }
             const timer = alarm ? alarmFitSample(element, alarm) : '';
-            const key = JSON.stringify([element.kind, element.width, element.height, element.align, locale, enabled,
+            const key = JSON.stringify([element.kind, element.width, element.height, element.padding, element.align, locale, enabled,
                 enabled ? null : element.fontSize,
                 element.kind === 'text' || raffle ? element.text : null,
                 element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
@@ -67,6 +67,7 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     probe.className = `element element-${element.kind} auto-fit auto-fit-measure`;
     probe.style.width = `${element.width}px`;
     probe.style.height = `${element.height}px`;
+    probe.style.padding = node.style.padding;
     probe.style.textAlign = element.align;
     probe.style.fontFamily = getComputedStyle(node).fontFamily;
     probe.setAttribute('aria-hidden', 'true');

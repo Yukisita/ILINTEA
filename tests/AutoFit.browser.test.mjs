@@ -164,6 +164,34 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         }
     });
 
+    await t.test('Padding reduces the content area without moving or resizing the frame', async () => {
+        const surfaces = [editor.locator(selector('text')), editor.locator(selector('text', 'program-stage')), viewer.locator(selector('text'))];
+        const original = await size(editor, 'text');
+        try {
+            await apply('text', { padding: { top: 25, bottom: 35, left: 40, right: 60 } });
+            for (const item of surfaces) {
+                const layout = await item.evaluate(node => {
+                    const content = node.firstElementChild;
+                    return [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight,
+                        content.offsetLeft, content.offsetTop, content.offsetWidth, content.offsetHeight];
+                });
+                assert.deepEqual(layout, [80, 120, 400, 160, 40, 25, 300, 100]);
+            }
+            const fitted = await size(editor, 'text');
+            assert.ok(fitted < original);
+            assert.equal(await size(editor, 'text', 'program-stage'), fitted);
+            assert.equal(await size(viewer, 'text'), fitted);
+            await apply('text', { padding: { top: 500, bottom: 500, left: 500, right: 500 } });
+            for (const item of surfaces) {
+                assert.deepEqual(await item.evaluate(node => [node.offsetWidth, node.offsetHeight,
+                    node.firstElementChild.offsetWidth, node.firstElementChild.offsetHeight]), [400, 160, 0, 0]);
+            }
+        } finally {
+            await apply('text', { padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+        }
+        assert.equal(await size(editor, 'text'), original);
+    });
+
     await t.test('Japanese multiline text fits and matches across all three surfaces', async () => {
         const expected = await size(editor, 'text');
         assert.ok(expected >= 12);

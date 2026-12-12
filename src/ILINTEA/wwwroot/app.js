@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-borders';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-padding';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -7,7 +7,7 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=raffle-fit-roster';
+import { createAutoFitter } from '/auto-fit.js?v=element-padding';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-random-candidates';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
 
@@ -122,6 +122,7 @@ function effectiveElement(element) {
             .map(([key, field]) => [key, patch[field] ?? button[key]]));
         result.raffleButton = clampLayout({ ...position,
             backgroundColor: patch.raffleButtonBackgroundColor ?? button.backgroundColor,
+            padding: patch.raffleButtonPadding ?? button.padding,
             border: patch.raffleButtonBorder ?? button.border });
     }
     return clampLayout(result);
@@ -230,9 +231,28 @@ function createElementNode(element, editable) {
     return node;
 }
 
+// 既存の余白と透明な枠を残し、追加分が外形サイズを超えないようにする。
+function applyPadding(node, layout, baseX = 0, baseY = 0, border = 0) {
+    const { top = 0, bottom = 0, left = 0, right = 0 } = layout.padding ?? {};
+    const width = layout.width - 2 * (baseX + border);
+    const height = layout.height - 2 * (baseY + border);
+    const x = Math.min(left, width);
+    const y = Math.min(top, height);
+    node.style.padding = [
+        baseY + y, baseX + Math.min(right, width - x),
+        baseY + Math.min(bottom, height - y), baseX + x
+    ].map(value => `${value}px`).join(' ');
+    return { width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
+}
+
 function applyBorder(node, border) {
     node.style.setProperty('--frame-width', border?.enabled ? `${border.width}px` : '0px');
     node.style.setProperty('--frame-color', border?.color ?? 'transparent');
+}
+
+function scriptScrollLimit(node) {
+    const viewport = node.firstElementChild;
+    return Math.max(0, viewport.firstElementChild.scrollHeight - viewport.clientHeight);
 }
 
 function renderElement(node, element, editable, limits, layer) {
@@ -248,6 +268,8 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.color = element.color;
     node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
     applyBorder(node, element.border);
+    if (element.kind === 'alarm') applyPadding(node, element, 18, 0, 4);
+    else applyPadding(node, element);
     node.style.textAlign = element.align;
     const selected = editable && element.id === selectedId;
     const buttonSelected = selected && element.kind === 'raffle' && selectedRaffleButton;
@@ -256,12 +278,15 @@ function renderElement(node, element, editable, limits, layer) {
         const box = node.querySelector('.raffle-button-box');
         const button = element.raffleButton;
         applyBorder(box, button.border);
+        const inner = applyPadding(box.querySelector('.raffle-button'), button, 4, 4, 1);
+        // 従来のボタン文字サイズ計算では、標準の余白と枠を含める。
+        const fontSize = Math.max(12, Math.min((inner.width + 10) / 5.5, (inner.height + 10) * .46, 120));
         box.style.left = `${button.x - element.x}px`;
         box.style.top = `${button.y - element.y}px`;
         box.style.width = `${button.width}px`;
         box.style.height = `${button.height}px`;
         box.style.setProperty('--raffle-button-background', button.backgroundColor ?? 'transparent');
-        box.style.setProperty('--raffle-button-font-size', `${Math.max(12, Math.min(button.width / 5.5, button.height * .46, 120))}px`);
+        box.style.setProperty('--raffle-button-font-size', `${Math.min(fontSize, inner.width, inner.height / 1.15)}px`);
         box.classList.toggle('raffle-button-selected', buttonSelected);
         if (editable) box.lastElementChild.hidden = !buttonSelected;
     }
@@ -276,7 +301,7 @@ function renderElement(node, element, editable, limits, layer) {
     if (element.kind === 'script') {
         const script = node.firstElementChild.firstElementChild;
         if (script.textContent !== element.text) script.textContent = element.text;
-        if (!node.hidden) limits.set(element.id, Math.max(0, script.scrollHeight - element.height));
+        if (!node.hidden) limits.set(element.id, scriptScrollLimit(node));
     }
     if (editable) node.lastElementChild.hidden = !selected || buttonSelected;
 }
@@ -413,6 +438,28 @@ function bindBackgroundColor(prefix, property) {
     input.addEventListener('blur', () => setTimeout(renderProperties, 0));
 }
 
+const paddingSides = ['top', 'bottom', 'left', 'right'];
+
+function renderPadding(prefix, padding) {
+    for (const side of paddingSides) {
+        const input = $(`${prefix}-padding-${side}`);
+        if (document.activeElement !== input) input.value = padding?.[side] ?? 0;
+    }
+}
+
+function bindPadding(prefix, property) {
+    for (const side of paddingSides) {
+        const input = $(`${prefix}-padding-${side}`);
+        input.addEventListener('change', () => {
+            const element = selectedElement();
+            const target = prefix === 'element' ? element : element?.raffleButton;
+            if (!target || !input.reportValidity()) return;
+            queuePatch(element.id, { [property]: { ...target.padding, [side]: input.valueAsNumber } });
+        });
+        input.addEventListener('blur', () => setTimeout(renderProperties, 0));
+    }
+}
+
 function renderBorder(prefix, border) {
     const color = $(`${prefix}-border-color`);
     const width = $(`${prefix}-border-width`);
@@ -465,9 +512,11 @@ function renderProperties() {
     $('replace-image').disabled = !connected || settingsBusy || imageBusy;
     $('type-fields').hidden = element.kind === 'image';
     renderBackgroundColor('element', element.backgroundColor);
+    renderPadding('element', element.padding);
     renderBorder('element', element.border);
     if (button) {
         renderBackgroundColor('raffle-button', button.backgroundColor);
+        renderPadding('raffle-button', button.padding);
         renderBorder('raffle-button', button.border);
     }
     $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
@@ -571,7 +620,7 @@ function updateScheduledVisibility() {
         output.hidden = hidden;
         if (element.kind === 'raffle') renderRaffleElement(output, viewer ? element : original);
         if (!hidden && element.kind === 'script')
-            (viewer ? scriptLimits : programScriptLimits).set(element.id, Math.max(0, output.firstElementChild.firstElementChild.scrollHeight - (viewer ? element.height : original.height)));
+            (viewer ? scriptLimits : programScriptLimits).set(element.id, scriptScrollLimit(output));
         changed = true;
     }
     if (changed && !viewer) { renderList(); renderProperties(); }
@@ -1109,6 +1158,8 @@ if (!viewer) {
     $('add-raffle').addEventListener('click', () => addElement('raffle'));
     bindBackgroundColor('element', 'backgroundColor');
     bindBackgroundColor('raffle-button', 'raffleButtonBackgroundColor');
+    bindPadding('element', 'padding');
+    bindPadding('raffle-button', 'raffleButtonPadding');
     bindBorder('element', 'border');
     bindBorder('raffle-button', 'raffleButtonBorder');
     bindFilePicker($('add-image'), $('image-file'), uploadImage);
