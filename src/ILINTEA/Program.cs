@@ -90,8 +90,12 @@ raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winn
     RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
 raffleRoutes.MapPut("/presentation", (BoardStore board, Guid elementId, string presentation, Guid? expectedId) =>
     presentation is "shuffle" or Raffle.Countdown
-        ? RaffleResult(board.SetRafflePresentation(elementId, expectedId, presentation == "shuffle" ? null : presentation))
+        ? RaffleResult(board.ConfigureRafflePresentation(elementId, expectedId, presentation: presentation))
         : Results.BadRequest(I18n.Error("raffle.invalidPresentation")));
+raffleRoutes.MapPut("/duration", (BoardStore board, Guid elementId, int seconds, Guid? expectedId) =>
+    Raffle.IsDurationValid(seconds)
+        ? RaffleResult(board.ConfigureRafflePresentation(elementId, expectedId, durationSeconds: seconds))
+        : Results.BadRequest(I18n.Error("raffle.invalidDuration")));
 raffleRoutes.MapPost("/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
     RaffleResult(board.ControlRaffle(elementId, id, action)));
 app.MapPost("/api/highlight", (BoardStore board) => board.HighlightScreen());

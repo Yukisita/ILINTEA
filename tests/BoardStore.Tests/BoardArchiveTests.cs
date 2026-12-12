@@ -221,7 +221,7 @@ internal static class BoardArchiveTests
             await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
         });
 
-        await Run("Raffle archives preserve countdown and default to shuffle when omitted", async () =>
+        await Run("Raffle archives preserve presentation and duration and accept omitted settings", async () =>
         {
             var json = JsonNode.Parse(currentManifest)!;
             var saved = json["elements"]![0]!;
@@ -230,6 +230,7 @@ internal static class BoardArchiveTests
             using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
             var old = await BoardArchive.RestoreAsync(oldArchive, board);
             Equal<string?>(null, old.Elements.Single().RafflePresentation);
+            Equal<int?>(null, old.Elements.Single().RaffleDurationSeconds);
 
             saved["rafflePresentation"] = "countdown";
             using var countdownArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
@@ -238,6 +239,23 @@ internal static class BoardArchiveTests
             var restored = await BoardArchive.RestoreAsync(exported, new BoardStore());
             Equal("countdown", restored.Elements.Single().RafflePresentation);
             Equal<RaffleSnapshot?>(null, restored.Elements.Single().Raffle);
+            Equal<int?>(null, restored.Elements.Single().RaffleDurationSeconds);
+
+            foreach (var seconds in new[] { 1, 15 })
+            {
+                saved["raffleDurationSeconds"] = seconds;
+                using var configured = new MemoryStream(CreateArchive(json.ToJsonString()));
+                await BoardArchive.RestoreAsync(configured, board);
+                using var roundTrip = new MemoryStream(await SaveAsync(board));
+                restored = await BoardArchive.RestoreAsync(roundTrip, new BoardStore());
+                Equal<int?>(seconds, restored.Elements.Single().RaffleDurationSeconds);
+            }
+
+            foreach (var seconds in new[] { 0, 16 })
+            {
+                saved["raffleDurationSeconds"] = seconds;
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
         });
 
         await Run("Raffle button backgrounds are independent and survive layout changes and archives", async () =>

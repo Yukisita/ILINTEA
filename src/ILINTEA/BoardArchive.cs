@@ -17,7 +17,8 @@ internal sealed record SavedElement(Guid Id, string Kind, double X, double Y, do
     bool AutoFit = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RaffleButtonLayout? RaffleButton = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null,
-    string? BackgroundColor = null);
+    string? BackgroundColor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RaffleDurationSeconds = null);
 internal sealed record BoardBackupState(CanvasSettings Canvas, Element[] Elements, Dictionary<Guid, ImageData> Images);
 
 public sealed class BoardArchiveException(string errorKey) : Exception(errorKey)
@@ -60,7 +61,7 @@ public static class BoardArchive
                 element.CountdownText, element.Playback?.Speed ?? 30,
                 element.ClockHourFormat, element.ClockShowSeconds,
                 element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
-                element.RafflePresentation, element.BackgroundColor)).ToArray());
+                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds)).ToArray());
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         await using (var manifest = archive.CreateEntry(ManifestName, CompressionLevel.Optimal).Open())
             await JsonSerializer.SerializeAsync(manifest, configuration, Json, cancellationToken);
@@ -230,6 +231,8 @@ public static class BoardArchive
                 || saved.Kind is not ("text" or "clock" or "image" or "script" or "alarm" or "raffle")
                 || (saved.RafflePresentation is not null &&
                     (saved.Kind != "raffle" || saved.RafflePresentation != Raffle.Countdown))
+                || (saved.RaffleDurationSeconds is { } seconds &&
+                    (saved.Kind != "raffle" || !Raffle.IsDurationValid(seconds)))
                 || saved.CountdownText is null || saved.Color is null || saved.Align is null
                 || (saved.Kind == "script"
                     ? saved.ScriptFile != ScriptName(saved.Id) || !string.IsNullOrEmpty(saved.Text)
@@ -252,7 +255,8 @@ public static class BoardArchive
                 AutoFit: saved.Kind is "text" or "clock" or "alarm" or "raffle" && saved.AutoFit,
                 RaffleButton: ReadRaffleButton(saved, canvas),
                 RafflePresentation: saved.RafflePresentation,
-                BackgroundColor: saved.BackgroundColor ?? "transparent"));
+                BackgroundColor: saved.BackgroundColor ?? "transparent",
+                RaffleDurationSeconds: saved.RaffleDurationSeconds));
             if (saved.Kind != "image") continue;
             var entry = SingleEntry(archive, ImageName(saved.Id));
             if (entry.Length is <= 0 or > UploadLimits.MaxFileBytes)

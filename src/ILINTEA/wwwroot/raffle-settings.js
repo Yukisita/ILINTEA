@@ -1,6 +1,7 @@
 export function createRaffleSettings({ $, request, acceptState, t, bindFilePicker, elementIsVisible, confirm }) {
     const count = $('raffle-winner-count');
     const presentation = $('raffle-presentation');
+    const duration = $('raffle-duration');
     const previews = new Map();
     let displayedPreview;
     let selection = null;
@@ -61,7 +62,11 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         $('raffle-pick-file').disabled = !editable;
         count.disabled = !editable || !raffle;
         presentation.disabled = !editable;
-        if (!selection.busy) presentation.value = element.rafflePresentation ?? 'shuffle';
+        duration.disabled = !editable;
+        if (!selection.busy) {
+            presentation.value = element.rafflePresentation ?? 'shuffle';
+            duration.value = String(element.raffleDurationSeconds ?? 3);
+        }
         showMessage('raffle-config-status', isLocked(selection) ? t('raffle.configLocked') : '');
         showMessage('raffle-roster-summary', name && raffle
             ? t('raffle.rosterSummary', { name, count: raffle.candidateCount }) : '');
@@ -170,6 +175,21 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
             const query = new URLSearchParams({ presentation: value });
             if (raffle) query.set('expectedId', raffle.id);
             acceptState(await request(`/api/raffle/${id}/presentation?${query}`, { method: 'PUT' }));
+        });
+    });
+    duration.addEventListener('change', () => {
+        const current = selection;
+        if (!canEdit(current)) {
+            renderControls();
+            return;
+        }
+        const { id, raffle } = current.element;
+        const seconds = duration.value;
+        if (seconds === String(current.element.raffleDurationSeconds ?? 3)) return;
+        void run(current, async () => {
+            const query = new URLSearchParams({ seconds });
+            if (raffle) query.set('expectedId', raffle.id);
+            acceptState(await request(`/api/raffle/${id}/duration?${query}`, { method: 'PUT' }));
         });
     });
     $('raffle-form').addEventListener('submit', event => {

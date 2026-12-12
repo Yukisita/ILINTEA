@@ -6,7 +6,7 @@
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
   <link rel="stylesheet" href="/app.css?v=position-and-background">
-  <script type="module" src="/app.js?v=position-and-background"></script>
+  <script type="module" src="/app.js?v=raffle-duration"></script>
 </head>
 <body>
   <header class="navbar">
@@ -79,6 +79,26 @@
                   <select id="raffle-presentation">
                     <option value="shuffle" data-i18n="raffle.presentationShuffle"></option>
                     <option value="countdown" data-i18n="raffle.presentationCountdown"></option>
+                  </select>
+                </div>
+                <div class="raffle-setting-row">
+                  <label for="raffle-duration" data-i18n="raffle.durationSeconds"></label>
+                  <select id="raffle-duration">
+                    <option>1</option>
+                    <option>2</option>
+                    <option selected>3</option>
+                    <option>4</option>
+                    <option>5</option>
+                    <option>6</option>
+                    <option>7</option>
+                    <option>8</option>
+                    <option>9</option>
+                    <option>10</option>
+                    <option>11</option>
+                    <option>12</option>
+                    <option>13</option>
+                    <option>14</option>
+                    <option>15</option>
                   </select>
                 </div>
                 <p id="raffle-config-error" class="raffle-config-error" role="alert" hidden></p>

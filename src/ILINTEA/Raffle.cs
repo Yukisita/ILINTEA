@@ -8,6 +8,10 @@ internal sealed record RaffleRosterReview(Guid RosterId, string? FileName, IEnum
 internal sealed class Raffle
 {
     internal const string Countdown = "countdown";
+    internal const int DefaultDurationSeconds = 3;
+
+    internal static bool IsDurationValid(int seconds) => seconds is >= 1 and <= 15;
+
     private RaffleCsv? roster;
     private (string[] Winners, RaffleHintRange[]? HintRanges)? result;
     public RaffleSnapshot? Snapshot { get; private set; }
@@ -30,7 +34,7 @@ internal sealed class Raffle
         return true;
     }
 
-    public TimeSpan? Control(Guid id, string action, DateTimeOffset now, bool countdown)
+    public TimeSpan? Control(Guid id, string action, DateTimeOffset now, bool countdown, int durationSeconds)
     {
         if (Snapshot is not { } current || current.Id != id) return null;
 
@@ -40,8 +44,7 @@ internal sealed class Raffle
                 Reset(current.WinnerCount, current.RosterId);
                 return TimeSpan.Zero;
             case ("ready", "start"):
-                var delay = countdown ? TimeSpan.FromSeconds(3)
-                    : TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(2700, 3301));
+                var delay = TimeSpan.FromSeconds(durationSeconds);
                 var drawId = Guid.NewGuid();
                 Snapshot = current with
                 {
