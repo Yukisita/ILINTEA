@@ -8,7 +8,7 @@ import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/d
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=raffle-fit-roster';
-import { createRaffleDisplay, isFullShuffle } from '/raffle.js?v=raffle-shuffle-names';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-random-candidates';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
 
 await initializeI18n();
@@ -468,8 +468,10 @@ function renderAlarmElement(node, element, editable) {
 
 function getRaffleNames(element) {
     const { id, raffle, rafflePresentation } = element;
-    if (!raffle?.rosterId || !isFullShuffle(raffle, rafflePresentation) ||
-        (raffle.phase !== 'ready' && raffle.phase !== 'shuffling')) return;
+    if (!raffle?.rosterId) return;
+    const shufflingNames = (raffle.phase === 'ready' && rafflePresentation !== 'countdown') ||
+        (raffle.phase === 'shuffling' && !raffle.isCountdown);
+    if (!shufflingNames) return;
 
     const cached = raffleNames.get(id);
     if (cached?.rosterId === raffle.rosterId) return cached.names;

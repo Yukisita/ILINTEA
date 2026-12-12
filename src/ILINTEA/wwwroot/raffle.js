@@ -3,9 +3,23 @@ const initialIntervalMs = 125;
 const finalIntervalMs = 445;
 const revealMoveMs = 420;
 const revealFadeMs = 600;
+let nameSegmenter;
 
-export function isFullShuffle(snapshot, presentation) {
+function isFullShuffle(snapshot, presentation) {
     return !snapshot || snapshot.phase === 'ready' ? presentation === 'shuffle-full' : snapshot.isFullShuffle === true;
+}
+
+function pickShuffleNames(names, count) {
+    // Sample roster rows without replacement, leaving the cached roster order intact.
+    const swappedRows = new Map();
+    return Array.from({ length: Math.min(count, names.length) }, (_, index) => {
+        const last = names.length - index - 1;
+        const selected = Math.floor(Math.random() * (last + 1));
+        const row = swappedRows.get(selected) ?? selected;
+        swappedRows.set(selected, swappedRows.get(last) ?? last);
+        swappedRows.delete(last);
+        return names[row];
+    });
 }
 
 export function createRaffleDisplay(content, buttonBox, {
@@ -32,7 +46,8 @@ export function createRaffleDisplay(content, buttonBox, {
     let countdownMode = false;
     let fullShuffleMode = false;
     let shuffleNames;
-    let nextName = 0;
+    let allowedCharacters;
+    const nameCharacters = new Map();
     let textSample = '';
 
     function updateButton() {
@@ -44,10 +59,23 @@ export function createRaffleDisplay(content, buttonBox, {
             : `raffle.${actionForPhase[phase] ?? 'start'}`);
     }
 
+    function pickNameCharacter(name) {
+        let characters = nameCharacters.get(name);
+        if (!characters) {
+            nameSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+            allowedCharacters ??= new Set(snapshot.characters);
+            characters = [];
+            for (const { segment } of nameSegmenter.segment(name)) {
+                if (allowedCharacters.has(segment)) characters.push(segment);
+            }
+            nameCharacters.set(name, characters);
+        }
+        return characters.length ? characters[Math.floor(Math.random() * characters.length)] : '…';
+    }
+
     function animate() {
         timer = undefined;
-        const samples = fullShuffleMode ? shuffleNames : snapshot?.characters;
-        if (!content.isConnected || !visible || !samples?.length) return;
+        if (!content.isConnected || !visible || !shuffleNames?.length) return;
         const { phase, startsAt, stopsAt, effectiveWinnerCount } = snapshot;
         const time = now();
         let progress = 0;
@@ -57,10 +85,8 @@ export function createRaffleDisplay(content, buttonBox, {
             if (duration - elapsed < finalIntervalMs) return;
             progress = elapsed / duration;
         }
-        const lines = Array.from({ length: effectiveWinnerCount }, (_, index) => fullShuffleMode
-            ? samples[(nextName + index) % samples.length]
-            : samples[Math.floor(Math.random() * samples.length)]);
-        if (fullShuffleMode) nextName = (nextName + 1) % samples.length;
+        const picked = pickShuffleNames(shuffleNames, effectiveWinnerCount);
+        const lines = fullShuffleMode ? picked : picked.map(pickNameCharacter);
         text.textContent = lines.join('\n');
         lastCharacterAt = time;
         const interval = initialIntervalMs + (finalIntervalMs - initialIntervalMs) * progress ** 2;
@@ -172,8 +198,11 @@ export function createRaffleDisplay(content, buttonBox, {
         visible = show;
         countdownMode = countdown;
         fullShuffleMode = fullShuffle;
+        if (names !== shuffleNames) {
+            allowedCharacters = undefined;
+            nameCharacters.clear();
+        }
         shuffleNames = names;
-        if (shuffleChanged) nextName = 0;
         updateButton();
         let animateReveal;
         if (changed && !continuing) {
