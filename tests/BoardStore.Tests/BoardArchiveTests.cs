@@ -261,6 +261,54 @@ internal static class BoardArchiveTests
             }
         });
 
+        await Run("Borders default by kind and survive edits, scaling and archive restore", async () =>
+        {
+            foreach (var kind in new[] { "text", "clock", "image", "script", "raffle", "alarm" })
+            {
+                var expected = kind == "alarm" ? new BorderSettings(true, "#ffc107", 4) : new(false, "#ffffff", 2);
+                Equal(expected, new BoardStore().Add(kind)!.Border);
+                var legacy = JsonNode.Parse(currentManifest)!;
+                legacy["elements"]![0]!["kind"] = kind;
+                var id = Guid.Parse(legacy["elements"]![0]!["id"]!.GetValue<string>());
+                if (kind == "script") legacy["elements"]![0]!["scriptFile"] = $"scripts/{id:N}.txt";
+                var manifest = legacy.ToJsonString();
+                using var stream = new MemoryStream(kind switch
+                {
+                    "image" => CreateArchive(manifest, $"images/{id:N}", ImageFixtures.Png),
+                    "script" => CreateArchive(manifest, $"scripts/{id:N}.txt", "test"u8.ToArray()),
+                    _ => CreateArchive(manifest)
+                });
+                Equal(expected, (await BoardArchive.RestoreAsync(stream, new BoardStore())).Elements.Single().Border);
+            }
+
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new BorderSettings(true, "#ffffff", 1), raffle.RaffleButton!.Border);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Border: new(false, "#123456", 100), RaffleButtonBorder: new(true, "#abcdef", 1));
+            Assert(patch.IsValid(), "Valid border rejected");
+            var updated = board.Update(raffle.Id, patch)!;
+            Equal(raffle with { Border = patch.Border!, RaffleButton = raffle.RaffleButton with { Border = patch.RaffleButtonBorder! } }, updated);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Border, restored.Border);
+            Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
+        });
+
+        await Run("Invalid borders are rejected in patches and archives", async () =>
+        {
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+            foreach (var border in new BorderSettings[] { new(true, "red", 2), new(false, "#112233", 0), new(true, "#112233", 101) })
+            {
+                Assert(!(patch with { Border = border }).IsValid() && !(patch with { RaffleButtonBorder = border }).IsValid(),
+                    "Invalid border accepted");
+                var json = JsonNode.Parse(currentManifest)!;
+                json["elements"]![0]!["border"] = System.Text.Json.JsonSerializer.SerializeToNode(border);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
         await Run("Raffle button backgrounds are independent and survive layout changes and archives", async () =>
         {
             var json = JsonNode.Parse(currentManifest)!;
@@ -272,6 +320,7 @@ internal static class BoardArchiveTests
             using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
             var original = (await BoardArchive.RestoreAsync(oldArchive, board)).Elements.Single();
             Equal("transparent", original.RaffleButton!.BackgroundColor);
+            Equal(new BorderSettings(true, "#ffffff", 1), original.RaffleButton.Border);
 
             board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
                 RaffleButtonBackgroundColor: "#987654"));

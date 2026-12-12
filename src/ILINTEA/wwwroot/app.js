@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-candidate-labels';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-borders';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -121,7 +121,8 @@ function effectiveElement(element) {
         const position = Object.fromEntries(Object.entries(raffleButtonFields)
             .map(([key, field]) => [key, patch[field] ?? button[key]]));
         result.raffleButton = clampLayout({ ...position,
-            backgroundColor: patch.raffleButtonBackgroundColor ?? button.backgroundColor });
+            backgroundColor: patch.raffleButtonBackgroundColor ?? button.backgroundColor,
+            border: patch.raffleButtonBorder ?? button.border });
     }
     return clampLayout(result);
 }
@@ -229,6 +230,11 @@ function createElementNode(element, editable) {
     return node;
 }
 
+function applyBorder(node, border) {
+    node.style.setProperty('--frame-width', border?.enabled ? `${border.width}px` : '0px');
+    node.style.setProperty('--frame-color', border?.color ?? 'transparent');
+}
+
 function renderElement(node, element, editable, limits, layer) {
     const visible = elementIsVisible(element);
     node.hidden = !editable && !visible;
@@ -241,6 +247,7 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.height = `${element.height}px`;
     node.style.color = element.color;
     node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
+    applyBorder(node, element.border);
     node.style.textAlign = element.align;
     const selected = editable && element.id === selectedId;
     const buttonSelected = selected && element.kind === 'raffle' && selectedRaffleButton;
@@ -248,6 +255,7 @@ function renderElement(node, element, editable, limits, layer) {
     if (element.raffleButton) {
         const box = node.querySelector('.raffle-button-box');
         const button = element.raffleButton;
+        applyBorder(box, button.border);
         box.style.left = `${button.x - element.x}px`;
         box.style.top = `${button.y - element.y}px`;
         box.style.width = `${button.width}px`;
@@ -405,6 +413,32 @@ function bindBackgroundColor(prefix, property) {
     input.addEventListener('blur', () => setTimeout(renderProperties, 0));
 }
 
+function renderBorder(prefix, border) {
+    const color = $(`${prefix}-border-color`);
+    const width = $(`${prefix}-border-width`);
+    $(`${prefix}-border-mode`).value = border.enabled ? 'custom' : 'none';
+    color.hidden = width.parentElement.hidden = !border.enabled;
+    if (document.activeElement !== color) color.value = border.color;
+    if (document.activeElement !== width) width.value = border.width;
+}
+
+function bindBorder(prefix, property) {
+    const mode = $(`${prefix}-border-mode`);
+    const color = $(`${prefix}-border-color`);
+    const width = $(`${prefix}-border-width`);
+    function update(change) {
+        const element = selectedElement();
+        const border = prefix === 'element' ? element?.border : element?.raffleButton?.border;
+        if (border) queuePatch(element.id, { [property]: { ...border, ...change } });
+    }
+    mode.addEventListener('change', () => update({ enabled: mode.value === 'custom' }));
+    color.addEventListener('input', () => update({ color: color.value }));
+    width.addEventListener('change', () => {
+        if (width.reportValidity()) update({ width: width.valueAsNumber });
+    });
+    for (const input of [color, width]) input.addEventListener('blur', () => setTimeout(renderProperties, 0));
+}
+
 function renderProperties() {
     const element = selectedElement();
     $('property-fields').hidden = !element;
@@ -431,7 +465,11 @@ function renderProperties() {
     $('replace-image').disabled = !connected || settingsBusy || imageBusy;
     $('type-fields').hidden = element.kind === 'image';
     renderBackgroundColor('element', element.backgroundColor);
-    if (button) renderBackgroundColor('raffle-button', button.backgroundColor);
+    renderBorder('element', element.border);
+    if (button) {
+        renderBackgroundColor('raffle-button', button.backgroundColor);
+        renderBorder('raffle-button', button.border);
+    }
     $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
     $('font-size').disabled = element.autoFit === true && autoFitKinds.includes(element.kind);
     for (const [id, property] of Object.entries(fields)) {
@@ -1071,6 +1109,8 @@ if (!viewer) {
     $('add-raffle').addEventListener('click', () => addElement('raffle'));
     bindBackgroundColor('element', 'backgroundColor');
     bindBackgroundColor('raffle-button', 'raffleButtonBackgroundColor');
+    bindBorder('element', 'border');
+    bindBorder('raffle-button', 'raffleButtonBorder');
     bindFilePicker($('add-image'), $('image-file'), uploadImage);
     bindFilePicker($('replace-image'), $('replacement-image-file'), uploadImage, {
         getTarget: () => selectedElement()?.kind === 'image' ? selectedId : null,
