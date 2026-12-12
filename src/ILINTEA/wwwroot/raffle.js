@@ -4,6 +4,10 @@ const finalIntervalMs = 445;
 const revealMoveMs = 420;
 const revealFadeMs = 600;
 
+export function isFullShuffle(snapshot, presentation) {
+    return !snapshot || snapshot.phase === 'ready' ? presentation === 'shuffle-full' : snapshot.isFullShuffle === true;
+}
+
 export function createRaffleDisplay(content, buttonBox, {
     interactive, editable, t, send, notify, onPresentationChange, now = () => performance.now(),
     serverNow = Date.now
@@ -26,6 +30,9 @@ export function createRaffleDisplay(content, buttonBox, {
     let pendingStop;
     let visible = false;
     let countdownMode = false;
+    let fullShuffleMode = false;
+    let shuffleNames;
+    let nextName = 0;
     let textSample = '';
 
     function updateButton() {
@@ -39,8 +46,9 @@ export function createRaffleDisplay(content, buttonBox, {
 
     function animate() {
         timer = undefined;
-        if (!content.isConnected || !visible || !snapshot?.characters?.length) return;
-        const { characters, phase, startsAt, stopsAt, effectiveWinnerCount } = snapshot;
+        const samples = fullShuffleMode ? shuffleNames : snapshot?.characters;
+        if (!content.isConnected || !visible || !samples?.length) return;
+        const { phase, startsAt, stopsAt, effectiveWinnerCount } = snapshot;
         const time = now();
         let progress = 0;
         if (phase === 'shuffling') {
@@ -49,8 +57,11 @@ export function createRaffleDisplay(content, buttonBox, {
             if (duration - elapsed < finalIntervalMs) return;
             progress = elapsed / duration;
         }
-        text.textContent = Array.from({ length: effectiveWinnerCount }, () =>
-            characters[Math.floor(Math.random() * characters.length)]).join('\n');
+        const lines = Array.from({ length: effectiveWinnerCount }, (_, index) => fullShuffleMode
+            ? samples[(nextName + index) % samples.length]
+            : samples[Math.floor(Math.random() * samples.length)]);
+        if (fullShuffleMode) nextName = (nextName + 1) % samples.length;
+        text.textContent = lines.join('\n');
         lastCharacterAt = time;
         const interval = initialIntervalMs + (finalIntervalMs - initialIntervalMs) * progress ** 2;
         timer = setTimeout(animate, interval);
@@ -133,14 +144,16 @@ export function createRaffleDisplay(content, buttonBox, {
         finally { busy = false; updateButton(); }
     });
 
-    function present(next, show, reducedMotion, countdown) {
+    function present(next, show, reducedMotion, countdown, fullShuffle, names) {
         const stateChanged = next?.id !== snapshot?.id;
-        const changed = stateChanged || show !== visible || countdown !== countdownMode;
+        const shuffleChanged = fullShuffle !== fullShuffleMode || names !== shuffleNames;
+        const changed = stateChanged || show !== visible || countdown !== countdownMode || shuffleChanged;
         const revealing = visible && show && snapshot?.phase === 'stopped' && next?.phase === 'revealed' &&
             snapshot.drawId === next.drawId;
         const continuing = !countdown && visible && show && !reducedMotion && timer !== undefined &&
             snapshot?.phase === 'ready' && next?.phase === 'shuffling' &&
-            snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount;
+            snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount &&
+            !shuffleChanged;
         if (next?.phase === 'shuffling' && next.id !== snapshot?.id)
             shuffleStartedAt = now() - Math.max(0, serverNow() - next.startsAt);
         if (stateChanged) {
@@ -158,6 +171,9 @@ export function createRaffleDisplay(content, buttonBox, {
         snapshot = next;
         visible = show;
         countdownMode = countdown;
+        fullShuffleMode = fullShuffle;
+        shuffleNames = names;
+        if (shuffleChanged) nextName = 0;
         updateButton();
         let animateReveal;
         if (changed && !continuing) {
@@ -186,10 +202,12 @@ export function createRaffleDisplay(content, buttonBox, {
         return animateReveal;
     }
 
-    return (next, connected, show, presentation) => {
+    return (next, connected, show, presentation, names) => {
         connection = connected;
         const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const countdown = next?.phase === 'ready' || !next ? presentation === 'countdown' : next.isCountdown === true;
+        const ready = !next || next.phase === 'ready';
+        const countdown = ready ? presentation === 'countdown' : next.isCountdown === true;
+        const fullShuffle = isFullShuffle(next, presentation);
         const sameDrawStop = !countdown && visible && show && !reducedMotion && snapshot?.phase === 'shuffling' &&
             next?.phase === 'stopped' && snapshot.drawId === next.drawId;
         const hold = sameDrawStop && lastCharacterAt !== undefined ? lastCharacterAt + finalIntervalMs - now() : 0;
@@ -202,7 +220,7 @@ export function createRaffleDisplay(content, buttonBox, {
                     timer = undefined;
                     pendingStop = undefined;
                     if (!content.isConnected) return;
-                    present(next, show, reducedMotion, countdown);
+                    present(next, show, reducedMotion, countdown, fullShuffle, names);
                     onPresentationChange();
                 }, hold);
             }
@@ -213,12 +231,13 @@ export function createRaffleDisplay(content, buttonBox, {
                 timer = undefined;
                 pendingStop = undefined;
             }
-            animateReveal = present(next, show, reducedMotion, countdown);
+            animateReveal = present(next, show, reducedMotion, countdown, fullShuffle, names);
         }
         return {
             text: textSample,
             hintRanges: text.firstElementChild ? snapshot?.hintRanges : null,
-            characters: countdown || reducedMotion ? null : snapshot?.characters,
+            samples: reducedMotion || countdown ? null : fullShuffle ? names : snapshot?.characters,
+            fullShuffle,
             rosterId: snapshot?.rosterId,
             winnerCount: snapshot?.effectiveWinnerCount,
             revealed: snapshot?.phase === 'revealed',

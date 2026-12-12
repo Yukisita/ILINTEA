@@ -44,7 +44,7 @@ export function createAutoFitter() {
                 enabled ? null : element.fontSize,
                 element.kind === 'text' || raffle ? element.text : null,
                 element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
-                raffle?.characters?.length ? raffle.rosterId : null,
+                raffle?.samples?.length ? raffle.rosterId : null, raffle?.samples?.length, raffle?.winnerCount, raffle?.fullShuffle,
                 raffle?.hintRanges, raffle?.revealed]);
             let result = cache.get(node);
             if (result?.key !== key) {
@@ -78,10 +78,9 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     content.style.overflow = 'visible';
     const textBody = element.kind === 'text' ? content.firstElementChild : null;
     if (textBody) textBody.style.transform = 'none';
-    // Reserve space for the widest glyph while shuffling; otherwise measure the actual markup.
-    if (raffle?.characters?.length) {
-        const sample = widestRaffleCharacter(raffle.characters, probe.style.fontFamily);
-        content.firstElementChild.textContent = Array(raffle.winnerCount).fill(sample).join('\n');
+    // Reserve space for the widest entries while shuffling; otherwise measure the actual markup.
+    if (raffle?.samples?.length) {
+        content.firstElementChild.textContent = raffleFitText(raffle, probe.style.fontFamily);
     }
     probe.append(content);
     if (alarm) {
@@ -139,19 +138,30 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     }
 }
 
-function widestRaffleCharacter(characters, fontFamily) {
+function raffleFitText({ samples, fullShuffle, winnerCount }, fontFamily) {
+    // A full-name frame uses each roster row at most once, so the measuring text can stay within roster size.
+    if (fullShuffle && winnerCount >= samples.length) return samples.join('\n');
+
     const context = textMetricsContext ??= document.createElement('canvas').getContext('2d');
-    if (!context) return characters[0];
-    context.font = `100px ${fontFamily}`;
-    let widest = characters[0], maximum = 0;
-    for (const character of characters) {
-        const width = context.measureText(character).width;
+    if (context) context.font = `100px ${fontFamily}`;
+    const widthOf = sample => context ? context.measureText(sample).width : sample.length;
+    if (fullShuffle) {
+        return samples.map(name => ({ name, width: widthOf(name) }))
+            .sort((a, b) => b.width - a.width)
+            .slice(0, winnerCount)
+            .map(({ name }) => name)
+            .join('\n');
+    }
+
+    let widest = samples[0], maximum = 0;
+    for (const sample of samples) {
+        const width = widthOf(sample);
         if (width > maximum) {
-            widest = character;
+            widest = sample;
             maximum = width;
         }
     }
-    return widest;
+    return Array(winnerCount).fill(widest).join('\n');
 }
 
 function glyphCenterOffset(body) {

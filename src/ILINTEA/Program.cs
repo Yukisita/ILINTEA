@@ -89,7 +89,7 @@ raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winn
     Guid expectedId, bool confirmVisible = false) =>
     RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
 raffleRoutes.MapPut("/presentation", (BoardStore board, Guid elementId, string presentation, Guid? expectedId) =>
-    presentation is "shuffle" or Raffle.Countdown
+    presentation is "shuffle" or Raffle.FullShuffle or Raffle.Countdown
         ? RaffleResult(board.ConfigureRafflePresentation(elementId, expectedId, presentation: presentation))
         : Results.BadRequest(I18n.Error("raffle.invalidPresentation")));
 raffleRoutes.MapPut("/duration", (BoardStore board, Guid elementId, int seconds, Guid? expectedId) =>

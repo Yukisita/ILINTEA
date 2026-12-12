@@ -133,6 +133,36 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.deepEqual(actions, ['reveal', 'next']);
 });
 
+test('full shuffle cycles through intact roster names in order and then displays the winners', async t => {
+    const { advance, createScreen } = setup(t);
+    const actions = [];
+    const screen = createScreen(async (_id, action) => { actions.push(action); });
+    const base = { rosterId: 'roster', effectiveWinnerCount: 2 };
+    const ready = { ...base, id: 'ready', phase: 'ready', characters: ['👩🏽‍💻'] };
+    screen.display(ready, true, true, 'shuffle');
+    assert.equal(screen.text.textContent, '👩🏽‍💻\n👩🏽‍💻');
+    screen.display(ready, true, true, 'shuffle-full');
+    assert.equal(screen.text.textContent, '…\n…');
+    const names = ['Ada Lovelace', '山田 花子', 'Mei 👩🏽‍💻'];
+    screen.display(ready, true, true, 'shuffle-full', names);
+    assert.equal(screen.text.textContent, `${names[0]}\n${names[1]}`);
+
+    const draw = { ...ready, id: 'drawing', drawId: 'draw', phase: 'shuffling', isFullShuffle: true, startsAt: 0, stopsAt: 1000 };
+    screen.display(draw, true, true, 'shuffle-full', names);
+    assert.equal(screen.button.disabled, true);
+    advance(125);
+    assert.equal(screen.text.textContent, `${names[1]}\n${names[2]}`);
+    advance(1000);
+    const result = { ...base, id: 'result', drawId: 'draw', phase: 'revealed', isFullShuffle: true, labels: ['Ada', 'Mei'] };
+    screen.display(result, true, true, 'shuffle-full');
+    assert.equal(screen.text.textContent, 'Ada\nMei');
+    assert.equal(screen.button.textContent, 'raffle.next');
+    assert.equal(screen.button.disabled, true);
+    advance(2020);
+    await screen.button.click();
+    assert.deepEqual(actions, ['next']);
+});
+
 test('a late screen stops shuffling at the one-second deadline', t => {
     const { advance, createScreen } = setup(t);
     const screen = createScreen();

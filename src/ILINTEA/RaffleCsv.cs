@@ -58,9 +58,20 @@ internal sealed record RaffleCsv(RaffleEntry[] Entries, string[] Characters, str
         }
         if (entries.Count == 0) throw new RaffleCsvException("raffle.csvEmpty");
 
-        // Send an unordered character pool with no candidate boundaries or name-to-character mapping.
         return new(entries.ToArray(), entries.SelectMany(entry => entry.Characters).Select(character => character.Text)
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+            .Distinct(StringComparer.Ordinal).Where(CanAnimate).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static bool CanAnimate(string text)
+    {
+        var first = Rune.GetRuneAt(text, 0);
+        if (first == Rune.ReplacementChar || first.Value is >= 0x1F3FB and <= 0x1F3FF ||
+            (first.Value is >= 0x1F1E6 and <= 0x1F1FF && text.Length == first.Utf16SequenceLength))
+            return false;
+
+        return Rune.GetUnicodeCategory(first) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+            or UnicodeCategory.EnclosingMark or UnicodeCategory.Format or UnicodeCategory.Control
+            or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned);
     }
 
     private static string[]? ReadFields(TextFieldParser parser)
