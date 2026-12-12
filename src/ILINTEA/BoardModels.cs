@@ -5,23 +5,24 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     ScriptPlayback? Playback = null, DisplaySchedule? DisplaySchedule = null, string CountdownText = "",
     long ImageRevision = 0, AlarmSchedule? AlarmSchedule = null,
     int ClockHourFormat = 24, bool ClockShowSeconds = true, bool AutoFit = false, RaffleSnapshot? Raffle = null,
-    RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null)
+    RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent")
 {
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
 }
 
-public record RaffleButtonLayout(double X, double Y, double Width, double Height)
+public record RaffleButtonLayout(double X, double Y, double Width, double Height, string BackgroundColor = "transparent")
 {
     internal static RaffleButtonLayout Default { get; } = new(1000, 250, 232, 112);
 
     internal RaffleButtonLayout Scale(double scaleX, double scaleY) =>
-        new(X * scaleX, Y * scaleY, Width * scaleX, Height * scaleY);
+        new(X * scaleX, Y * scaleY, Width * scaleX, Height * scaleY, BackgroundColor);
 
     internal RaffleButtonLayout Clamp(CanvasSettings canvas)
     {
         var width = Math.Clamp(Width, 80, canvas.Width);
         var height = Math.Clamp(Height, 48, canvas.Height);
-        return new(Math.Clamp(X, 0, canvas.Width - width), Math.Clamp(Y, 0, canvas.Height - height), width, height);
+        return new(Math.Clamp(X, 0, canvas.Width - width), Math.Clamp(Y, 0, canvas.Height - height), width, height,
+            BackgroundColor);
     }
 }
 

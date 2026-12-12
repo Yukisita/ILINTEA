@@ -23,7 +23,8 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
     int? FontSize, string? Color, string? Align, bool? Visible, string? CountdownText = null,
     int? ClockHourFormat = null, bool? ClockShowSeconds = null, bool? AutoFit = null,
     double? RaffleButtonX = null, double? RaffleButtonY = null,
-    double? RaffleButtonWidth = null, double? RaffleButtonHeight = null)
+    double? RaffleButtonWidth = null, double? RaffleButtonHeight = null, string? BackgroundColor = null,
+    string? RaffleButtonBackgroundColor = null)
 {
     public bool IsValid() =>
         new[] { X, Y, Width, Height, RaffleButtonX, RaffleButtonY, RaffleButtonWidth, RaffleButtonHeight }
@@ -32,12 +33,16 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
         (CountdownText is null || UploadLimits.TextFits(CountdownText)) &&
         (FontSize is null or >= 12 and <= 160) &&
         PatchValidation.IsColorValid(Color) &&
+        PatchValidation.IsBackgroundColorValid(BackgroundColor) &&
+        PatchValidation.IsBackgroundColorValid(RaffleButtonBackgroundColor) &&
         (Align is null or "left" or "center" or "right") &&
         (ClockHourFormat is null or 12 or 24);
 }
 
 internal static class PatchValidation
 {
+    public static bool IsBackgroundColorValid(string? color) => color == "transparent" || IsColorValid(color);
+
     public static bool IsColorValid(string? color) =>
         color is null || Regex.IsMatch(color, @"\A#[0-9a-fA-F]{6}\z");
 }

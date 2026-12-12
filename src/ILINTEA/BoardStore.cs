@@ -175,7 +175,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 "image" => new Element(Guid.NewGuid(), kind, 80, 440, 240, 180),
                 "script" => new Element(Guid.NewGuid(), kind, 80, 140, 1120, 420, text ?? "", 48, Playback: new()),
                 "alarm" => new Element(Guid.NewGuid(), kind, 80, 520, 960, 160,
-                    text ?? "", 40, "#332701", CountdownText: countdownText ?? ""),
+                    text ?? "", 40, CountdownText: countdownText ?? ""),
                 "raffle" => new Element(Guid.NewGuid(), kind, 80, 120, 900, 360, Align: "center",
                     RaffleButton: RaffleButtonLayout.Default),
                 _ => new Element(Guid.NewGuid(), kind, 80, 120, 900, 180, "", 56)
@@ -207,6 +207,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 FontSize = patch.FontSize ?? current.FontSize,
                 AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
+                BackgroundColor = patch.BackgroundColor ?? current.BackgroundColor,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
                 CountdownText = patch.CountdownText ?? current.CountdownText,
@@ -215,7 +216,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 Playback = playback,
                 RaffleButton = current.RaffleButton is { } button ? new(
                     patch.RaffleButtonX ?? button.X, patch.RaffleButtonY ?? button.Y,
-                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height) : null,
+                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height,
+                    patch.RaffleButtonBackgroundColor ?? button.BackgroundColor) : null,
                 // Showing an alarm must retain its deadline; hiding it disarms it immediately.
                 DisplaySchedule = patch.Visible is not null ? null : current.DisplaySchedule,
                 AlarmSchedule = patch.Visible is false ? null : current.AlarmSchedule

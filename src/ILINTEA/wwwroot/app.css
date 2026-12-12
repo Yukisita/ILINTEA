@@ -159,6 +159,9 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .stage-viewport { position: relative; flex: none; overflow: hidden; background: #000; box-shadow: 0 2px 8px #0002; }
 .stage { position: absolute; width: 1280px; height: 720px; left: 0; top: 0; background: #000; transform-origin: top left; overflow: hidden; color: #fff; }
 .element { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.element:not(.element-raffle), .element-raffle.raffle-result-visible > .element-content {
+  background-color: var(--element-background-color, transparent);
+}
 .element-content { width: 100%; height: 100%; overflow: hidden; }
 .element-clock { display: flex; flex-direction: column; justify-content: center; }
 .element-clock .element-content { flex: none; height: auto; max-height: 100%; }
@@ -188,7 +191,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .schedule-status button { flex: none; }
 .delete-actions { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; text-align: right; }
 .element-clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.element-alarm { padding: 0 18px; border: 4px solid #ffc107; border-radius: 8px; background: #fff3cd; box-shadow: 0 4px 16px #0006; }
+.element-alarm { padding: 0 18px; border: 4px solid #ffc107; border-radius: 8px; box-shadow: 0 4px 16px #0006; }
 .element-alarm .element-content { display: flex; flex-direction: column; justify-content: space-evenly; }
 .alarm-remaining { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; }
 .alarm-message { overflow: hidden; }
@@ -251,14 +254,14 @@ body:not(.viewer) #stage .raffle-button-box:hover { outline: 2px dashed var(--ac
 body:not(.viewer) #stage .raffle-button-box.raffle-button-selected { outline: 3px solid var(--accent); }
 body:not(.viewer) .raffle-button { pointer-events: none; }
 .element-raffle .raffle-button {
-  --button-background: transparent; --button-color: inherit; --button-border: currentColor;
-  --button-hover: transparent; --button-hover-color: inherit;
+  --button-background: var(--raffle-button-background, transparent); --button-color: inherit; --button-border: currentColor;
+  --button-hover: var(--button-background); --button-hover-color: inherit;
   position: absolute; inset: 0;
   width: 100%; height: 100%; min-height: 0; padding: 4px;
   font-size: var(--raffle-button-font-size); line-height: 1.15; white-space: normal; overflow-wrap: anywhere;
 }
 .element-raffle .raffle-button:hover:not(:disabled) { text-decoration: underline; }
-.element-raffle .raffle-button:disabled { background: transparent; color: inherit; border-color: currentColor; }
+.element-raffle .raffle-button:disabled { background: var(--button-background); color: inherit; border-color: currentColor; }
 .viewer .element-raffle .raffle-button:disabled { opacity: .6; }
 .resize-handle { --button-hover: var(--accent-hover); position: absolute; width: 24px; height: 24px; min-height: 0; right: -3px; bottom: -3px; border: 3px solid #fff; background: var(--accent); cursor: nwse-resize; padding: 0; border-radius: 0; touch-action: none; }
 .properties, .elements-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px #00000013; }
@@ -277,6 +280,9 @@ input:not([type="range"]), select { height: var(--control-height); font-size: va
 input:disabled, select:disabled, textarea:disabled { background: #e9ecef; color: var(--muted); opacity: 1; }
 textarea { resize: vertical; margin: 4px 0 8px; font-size: var(--control-font-size); line-height: 1.5; }
 .field-row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.element-background-field { grid-template-columns: minmax(0, 1fr) minmax(0, 184px); }
+.position-grid + .element-background-field { margin-top: 6px; }
+.element-background-controls { display: grid; grid-template-columns: minmax(0, 112px) 64px; align-items: center; gap: 8px; }
 .auto-fit-field { display: flex; grid-column: 1 / -1; align-items: center; gap: 6px; margin-bottom: 6px; }
 .auto-fit-field input[type="checkbox"] { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--accent); }
 input[type="color"] { padding: 4px; }
@@ -333,7 +339,7 @@ body:not(.viewer) .notice { position: fixed; z-index: 200; top: 42px; left: 50%;
   #script-speed { margin: 4px 0; }
   .script-controls { margin-top: 4px; }
   #script-status { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
-  #type-fields { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 6px 8px; }
+  #type-fields, .element-background-controls { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); gap: 6px 8px; }
   .auto-fit-field { margin: 0; }
   .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; }
   .properties h3 { font-weight: 600; }

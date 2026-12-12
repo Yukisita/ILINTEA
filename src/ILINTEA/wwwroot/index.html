@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=compact-desktop-ui-4">
-  <script type="module" src="/app.js?v=raffle-countdown"></script>
+  <link rel="stylesheet" href="/app.css?v=position-and-background">
+  <script type="module" src="/app.js?v=position-and-background"></script>
 </head>
 <body>
   <header class="navbar">
@@ -110,11 +110,31 @@
               <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
               <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
             </div>
+            <div class="field-row element-background-field">
+              <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
+              <div class="element-background-controls">
+                <select id="element-background-mode">
+                  <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                  <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                </select>
+                <input id="element-background-color" type="color" value="#333333" data-i18n-aria-label="properties.backgroundColor" hidden>
+              </div>
+            </div>
             <section id="raffle-button-position" aria-labelledby="raffle-button-position-title" hidden>
               <h3 id="raffle-button-position-title" data-i18n="raffle.buttonPosition"></h3>
               <div class="position-grid">
                 <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
                 <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="80"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="48"></label>
+              </div>
+              <div class="field-row element-background-field">
+                <label for="raffle-button-background-mode" data-i18n="properties.backgroundColor"></label>
+                <div class="element-background-controls">
+                  <select id="raffle-button-background-mode">
+                    <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                    <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                  </select>
+                  <input id="raffle-button-background-color" type="color" value="#333333" data-i18n-aria-label="raffle.buttonBackgroundColor" hidden>
+                </div>
               </div>
             </section>
             <section id="clock-settings" aria-labelledby="clock-settings-title" hidden>
