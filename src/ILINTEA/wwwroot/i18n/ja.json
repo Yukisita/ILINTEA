@@ -13,6 +13,8 @@
   "raffle.presentation": "抽選の演出",
   "raffle.presentationShuffle": "文字シャッフル",
   "raffle.presentationCountdown": "カウントダウン",
+  "raffle.durationSeconds": "演出時間（秒）",
+  "raffle.invalidDuration": "演出時間は1〜15秒で設定してください。",
   "raffle.invalidPresentation": "抽選の演出を選び直してください。",
   "raffle.duplicates": "同じ表示名が{count}種類あります。それぞれ別の口として抽選します。",
   "raffle.configLocked": "出演者側で「結果発表」を押すと、設定を変更できます。",

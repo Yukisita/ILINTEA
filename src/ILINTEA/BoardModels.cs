@@ -5,7 +5,8 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     ScriptPlayback? Playback = null, DisplaySchedule? DisplaySchedule = null, string CountdownText = "",
     long ImageRevision = 0, AlarmSchedule? AlarmSchedule = null,
     int ClockHourFormat = 24, bool ClockShowSeconds = true, bool AutoFit = false, RaffleSnapshot? Raffle = null,
-    RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent")
+    RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent",
+    int? RaffleDurationSeconds = null)
 {
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
 }

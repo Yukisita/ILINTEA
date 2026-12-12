@@ -141,7 +141,8 @@ export function createRaffleDisplay(content, buttonBox, {
         const continuing = !countdown && visible && show && !reducedMotion && timer !== undefined &&
             snapshot?.phase === 'ready' && next?.phase === 'shuffling' &&
             snapshot.rosterId === next.rosterId && snapshot.effectiveWinnerCount === next.effectiveWinnerCount;
-        if (next?.phase === 'shuffling' && next.id !== snapshot?.id) shuffleStartedAt = now();
+        if (next?.phase === 'shuffling' && next.id !== snapshot?.id)
+            shuffleStartedAt = now() - Math.max(0, serverNow() - next.startsAt);
         if (stateChanged) {
             clearTimeout(nextDrawTimer);
             nextDrawTimer = undefined;

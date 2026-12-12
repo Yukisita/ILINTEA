@@ -13,6 +13,8 @@
   "raffle.presentation": "Draw animation",
   "raffle.presentationShuffle": "Character shuffle",
   "raffle.presentationCountdown": "Countdown",
+  "raffle.durationSeconds": "Animation duration (seconds)",
+  "raffle.invalidDuration": "Select an animation duration between 1 and 15 seconds.",
   "raffle.invalidPresentation": "Select a valid draw animation.",
   "raffle.duplicates": "{count} display names appear more than once. Each row is a separate entry.",
   "raffle.configLocked": "You can change the settings after the presenter selects “Reveal results”.",

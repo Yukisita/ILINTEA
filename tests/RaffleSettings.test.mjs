@@ -68,29 +68,45 @@ test('ignores a candidate response for a replaced roster', async t => {
     assert.deepEqual($('raffle-candidates').children.map(row => row.children[0].textContent), ['Current entry']);
 });
 
-test('allows selecting the presentation before a CSV is loaded', async t => {
+test('allows setting a shared duration and switching presentation before a CSV is loaded', async t => {
     const element = { id: 'raffle', kind: 'raffle' };
     let requests = 0;
     const { $, settings } = setup(t, async (url, options) => {
         requests++;
-        assert.equal(url, '/api/raffle/raffle/presentation?presentation=countdown');
         assert.equal(options.method, 'PUT');
-        return { ...element, rafflePresentation: 'countdown' };
+        if (requests === 1) {
+            assert.equal(url, '/api/raffle/raffle/duration?seconds=15');
+            return { ...element, raffleDurationSeconds: 15 };
+        }
+        assert.equal(url, '/api/raffle/raffle/presentation?presentation=countdown');
+        return { ...element, rafflePresentation: 'countdown', raffleDurationSeconds: 15 };
     });
 
     settings.render(element, true, [element]);
     const presentation = $('raffle-presentation');
+    const duration = $('raffle-duration');
     assert.equal(presentation.value, 'shuffle');
     assert.equal(presentation.disabled, false);
+    assert.equal(duration.value, '3');
+    assert.equal(duration.disabled, false);
+    duration.value = '15';
+    duration.change();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(duration.value, '15');
+    assert.equal(duration.disabled, false);
+
     presentation.value = 'countdown';
     presentation.change();
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(presentation.value, 'countdown');
     assert.equal(presentation.disabled, false);
+    assert.equal(duration.value, '15');
 
-    const drawing = { ...element, rafflePresentation: 'countdown', raffle: { phase: 'shuffling' } };
+    const drawing = { ...element, rafflePresentation: 'countdown', raffleDurationSeconds: 15, raffle: { phase: 'shuffling' } };
     settings.render(drawing, true, [drawing]);
     assert.equal(presentation.disabled, true);
-    assert.equal(requests, 1);
+    assert.equal(duration.disabled, true);
+    assert.equal(requests, 2);
 });

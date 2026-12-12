@@ -133,6 +133,19 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.deepEqual(actions, ['reveal', 'next']);
 });
 
+test('a late screen stops shuffling at the one-second deadline', t => {
+    const { advance, createScreen } = setup(t);
+    const screen = createScreen();
+    const base = { rosterId: 'roster', effectiveWinnerCount: 1, drawId: 'draw' };
+    advance(400);
+    screen.display({ ...base, id: 'draw', phase: 'shuffling', characters: ['A'], startsAt: 0, stopsAt: 1000 }, true, true);
+    assert.equal(screen.text.textContent, 'A');
+    advance(1000);
+    screen.display({ ...base, id: 'stopped', phase: 'stopped', labels: ['B'] }, true, true);
+    assert.equal(screen.text.textContent, 'B');
+    assert.equal(screen.button.disabled, false);
+});
+
 test('countdown uses the server deadline and keeps winners hidden until reveal', async t => {
     const { advance, createScreen } = setup(t);
     globalThis.matchMedia = () => ({ matches: true });
