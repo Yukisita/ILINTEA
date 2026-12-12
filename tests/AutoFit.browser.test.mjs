@@ -84,11 +84,11 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const now = Date.now();
-    const base = { x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true };
+    const base = { border: { enabled: false, color: '#ffffff', width: 2 }, x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true };
     const board = { revision: 0, canvas: { width: 1280, height: 720, aspectRatio: '16:9', backgroundColor: '#000000' }, elements: [
         { ...base, id: 'text', kind: 'text', text: '日本語の文字サイズ\nEnglish 123' },
         { ...base, id: 'clock', kind: 'clock', x: 880, y: 24, width: 368, height: 88, align: 'right', clockHourFormat: 24, clockShowSeconds: true },
-        { ...base, id: 'alarm', kind: 'alarm', x: 80, y: 520, width: 960, height: 160, color: '#332701', text: '終了後に表示する長いメッセージです。\n次の進行へ移ってください。', countdownText: '残り時間',
+        { ...base, id: 'alarm', kind: 'alarm', border: { enabled: true, color: '#ffc107', width: 4 }, x: 80, y: 520, width: 960, height: 160, color: '#332701', text: '終了後に表示する長いメッセージです。\n次の進行へ移ってください。', countdownText: '残り時間',
             alarmSchedule: { id: 'schedule', createdAt: new Date(now - 2000).toISOString(), at: new Date(now + 100 * 3600_000 - 1000).toISOString() } },
         { ...base, id: 'script', kind: 'script', y: 300, text: 'スクロールする原稿\n文字サイズは手動指定', autoFit: false, fontSize: 48, playback: { speed: 30, offset: 0, startedAt: null } }
     ] };
@@ -147,6 +147,21 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         // the enclosing viewport and message, which actually clip their contents.
         return targets.filter(target => getComputedStyle(target).overflow === 'hidden')
             .every(target => target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight);
+    });
+
+    await t.test('Borders preserve bounds and auto-fit on all three surfaces', async () => {
+        const surfaces = [editor.locator(selector('text')), editor.locator(selector('text', 'program-stage')), viewer.locator(selector('text'))];
+        const bounds = () => Promise.all(surfaces.map(item => item.evaluate(node =>
+            [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight, node.style.fontSize])));
+        const before = await bounds();
+        for (const enabled of [true, false]) {
+            await apply('text', { border: { enabled, color: '#123456', width: 24 } });
+            for (const item of surfaces) {
+                const shadow = await item.evaluate(node => getComputedStyle(node, '::before').boxShadow);
+                assert.equal(shadow.includes('24px'), enabled);
+            }
+            assert.deepEqual(await bounds(), before);
+        }
     });
 
     await t.test('Japanese multiline text fits and matches across all three surfaces', async () => {

@@ -1,4 +1,15 @@
+using System.Text.Json.Serialization;
+
 namespace ILINTEA;
+
+public record BorderSettings([property: JsonRequired] bool Enabled, [property: JsonRequired] string Color,
+    [property: JsonRequired] int Width)
+{
+    internal static BorderSettings ForElement(string kind) =>
+        kind == "alarm" ? new(true, "#ffc107", 4) : new(false, "#ffffff", 2);
+
+    internal bool IsValid() => Color is not null && PatchValidation.IsColorValid(Color) && Width is >= 1 and <= 100;
+}
 
 public record Element(Guid Id, string Kind, double X, double Y, double Width, double Height,
     string Text = "", int FontSize = 64, string Color = "#ffffff", string Align = "left", bool Visible = true,
@@ -8,22 +19,28 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent",
     int? RaffleDurationSeconds = null)
 {
+    public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
 }
 
 public record RaffleButtonLayout(double X, double Y, double Width, double Height, string BackgroundColor = "transparent")
 {
+    public BorderSettings Border { get; init; } = new(true, "#ffffff", 1);
+
     internal static RaffleButtonLayout Default { get; } = new(1000, 250, 232, 112);
 
     internal RaffleButtonLayout Scale(double scaleX, double scaleY) =>
-        new(X * scaleX, Y * scaleY, Width * scaleX, Height * scaleY, BackgroundColor);
+        this with { X = X * scaleX, Y = Y * scaleY, Width = Width * scaleX, Height = Height * scaleY };
 
     internal RaffleButtonLayout Clamp(CanvasSettings canvas)
     {
         var width = Math.Clamp(Width, 80, canvas.Width);
         var height = Math.Clamp(Height, 48, canvas.Height);
-        return new(Math.Clamp(X, 0, canvas.Width - width), Math.Clamp(Y, 0, canvas.Height - height), width, height,
-            BackgroundColor);
+        return this with
+        {
+            X = Math.Clamp(X, 0, canvas.Width - width), Y = Math.Clamp(Y, 0, canvas.Height - height),
+            Width = width, Height = height
+        };
     }
 }
 

@@ -221,16 +221,20 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
                 BackgroundColor = patch.BackgroundColor ?? current.BackgroundColor,
+                Border = patch.Border ?? current.Border,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
                 CountdownText = patch.CountdownText ?? current.CountdownText,
                 ClockHourFormat = patch.ClockHourFormat ?? current.ClockHourFormat,
                 ClockShowSeconds = patch.ClockShowSeconds ?? current.ClockShowSeconds,
                 Playback = playback,
-                RaffleButton = current.RaffleButton is { } button ? new(
-                    patch.RaffleButtonX ?? button.X, patch.RaffleButtonY ?? button.Y,
-                    patch.RaffleButtonWidth ?? button.Width, patch.RaffleButtonHeight ?? button.Height,
-                    patch.RaffleButtonBackgroundColor ?? button.BackgroundColor) : null,
+                RaffleButton = current.RaffleButton is { } button ? button with
+                {
+                    X = patch.RaffleButtonX ?? button.X, Y = patch.RaffleButtonY ?? button.Y,
+                    Width = patch.RaffleButtonWidth ?? button.Width, Height = patch.RaffleButtonHeight ?? button.Height,
+                    BackgroundColor = patch.RaffleButtonBackgroundColor ?? button.BackgroundColor,
+                    Border = patch.RaffleButtonBorder ?? button.Border
+                } : null,
                 // Showing an alarm must retain its deadline; hiding it disarms it immediately.
                 DisplaySchedule = patch.Visible is not null ? null : current.DisplaySchedule,
                 AlarmSchedule = patch.Visible is false ? null : current.AlarmSchedule

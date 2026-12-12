@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=position-and-background">
-  <script type="module" src="/app.js?v=raffle-candidate-labels"></script>
+  <link rel="stylesheet" href="/app.css?v=element-borders">
+  <script type="module" src="/app.js?v=element-borders"></script>
 </head>
 <body>
   <header class="navbar">
@@ -131,14 +131,30 @@
               <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
               <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
             </div>
-            <div class="field-row element-background-field">
-              <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
-              <div class="element-background-controls">
-                <select id="element-background-mode">
-                  <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
-                  <option value="custom" data-i18n="properties.backgroundCustom"></option>
-                </select>
-                <input id="element-background-color" type="color" value="#333333" data-i18n-aria-label="properties.backgroundColor" hidden>
+            <div class="appearance-grid">
+              <div class="field-row">
+                <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
+                <div class="appearance-controls">
+                  <select id="element-background-mode">
+                    <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                    <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                  </select>
+                  <input id="element-background-color" type="color" value="#333333" data-i18n-aria-label="properties.backgroundColor" hidden>
+                </div>
+              </div>
+              <div class="field-row">
+                <label for="element-border-mode" data-i18n="properties.border"></label>
+                <div class="appearance-controls">
+                  <select id="element-border-mode">
+                    <option value="none" data-i18n="properties.borderNone"></option>
+                    <option value="custom" data-i18n="properties.borderCustom"></option>
+                  </select>
+                  <input id="element-border-color" type="color" data-i18n-aria-label="properties.borderColor" hidden>
+                </div>
+              </div>
+              <div class="field-row" hidden>
+                <label for="element-border-width" data-i18n="properties.borderWidth"></label>
+                <input id="element-border-width" type="number" min="1" max="100" required>
               </div>
             </div>
             <section id="raffle-button-position" aria-labelledby="raffle-button-position-title" hidden>
@@ -147,14 +163,30 @@
                 <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
                 <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="80"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="48"></label>
               </div>
-              <div class="field-row element-background-field">
-                <label for="raffle-button-background-mode" data-i18n="properties.backgroundColor"></label>
-                <div class="element-background-controls">
-                  <select id="raffle-button-background-mode">
-                    <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
-                    <option value="custom" data-i18n="properties.backgroundCustom"></option>
-                  </select>
-                  <input id="raffle-button-background-color" type="color" value="#333333" data-i18n-aria-label="raffle.buttonBackgroundColor" hidden>
+              <div class="appearance-grid">
+                <div class="field-row">
+                  <label for="raffle-button-background-mode" data-i18n="properties.backgroundColor"></label>
+                  <div class="appearance-controls">
+                    <select id="raffle-button-background-mode">
+                      <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                      <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                    </select>
+                    <input id="raffle-button-background-color" type="color" value="#333333" data-i18n-aria-label="raffle.buttonBackgroundColor" hidden>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label for="raffle-button-border-mode" data-i18n="properties.border"></label>
+                  <div class="appearance-controls">
+                    <select id="raffle-button-border-mode">
+                      <option value="none" data-i18n="properties.borderNone"></option>
+                      <option value="custom" data-i18n="properties.borderCustom"></option>
+                    </select>
+                    <input id="raffle-button-border-color" type="color" data-i18n-aria-label="properties.borderColor" hidden>
+                  </div>
+                </div>
+                <div class="field-row" hidden>
+                  <label for="raffle-button-border-width" data-i18n="properties.borderWidth"></label>
+                  <input id="raffle-button-border-width" type="number" min="1" max="100" required>
                 </div>
               </div>
             </section>
