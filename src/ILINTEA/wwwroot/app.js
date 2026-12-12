@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-duration';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-candidate-labels';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -7,9 +7,9 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=raffle-result-min-size';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-duration';
-import { createRaffleSettings } from '/raffle-settings.js?v=raffle-duration';
+import { createAutoFitter } from '/auto-fit.js?v=raffle-fit-roster';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-random-candidates';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));
@@ -56,6 +56,7 @@ const scriptLimits = new Map();
 const programScriptLimits = new Map();
 const autoFitter = createAutoFitter();
 const raffleDisplays = new WeakMap();
+const raffleNames = new Map();
 const raffleSettings = viewer ? null : createRaffleSettings({ $, request, acceptState, t, bindFilePicker,
     elementIsVisible, confirm: message => window.confirm(message) });
 const kinds = { text: 'kind.text', clock: 'kind.clock', image: 'kind.image', script: 'kind.script',
@@ -279,6 +280,9 @@ function render() {
     if (!viewer) renderSettingsControls();
     if (!viewer) renderCanvasControls();
     const liveIds = new Set(state.elements.map((element) => element.id));
+    for (const id of raffleNames.keys()) {
+        if (!liveIds.has(id)) raffleNames.delete(id);
+    }
     if (selectedId && !liveIds.has(selectedId)) selectedId = null;
     for (const collection of [nodes, programNodes]) {
         for (const [id, node] of collection) {
@@ -462,8 +466,39 @@ function renderAlarmElement(node, element, editable) {
     autoFitter.fit(node, element, { locale, alarm });
 }
 
+function getRaffleNames(element) {
+    const { id, raffle, rafflePresentation } = element;
+    if (!raffle?.rosterId) return;
+    const shufflingNames = (raffle.phase === 'ready' && rafflePresentation !== 'countdown') ||
+        (raffle.phase === 'shuffling' && !raffle.isCountdown);
+    if (!shufflingNames) return;
+
+    const cached = raffleNames.get(id);
+    if (cached?.rosterId === raffle.rosterId) return cached.names;
+    if (!connected) return;
+
+    const entry = { rosterId: raffle.rosterId };
+    raffleNames.set(id, entry);
+    void request(`/api/raffle/${id}/roster-file`).then(review => {
+        if (raffleNames.get(id) !== entry) return;
+        if (review.rosterId !== entry.rosterId) {
+            raffleNames.delete(id);
+            return;
+        }
+        entry.names = review.names;
+        render();
+    }).catch(() => {
+        setTimeout(() => {
+            if (raffleNames.get(id) !== entry) return;
+            raffleNames.delete(id);
+            render();
+        }, 2000);
+    });
+}
+
 function renderRaffleElement(node, element) {
-    const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden, element.rafflePresentation);
+    const raffle = raffleDisplays.get(node)(element.raffle, connected, !node.hidden, element.rafflePresentation,
+        getRaffleNames(element));
     node.classList.toggle('raffle-result-visible', !!raffle.text);
     autoFitter.fit(node, { ...element, text: raffle.text }, { locale, raffle });
     if (viewer) {

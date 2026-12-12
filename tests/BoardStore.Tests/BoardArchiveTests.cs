@@ -243,11 +243,14 @@ internal static class BoardArchiveTests
 
             foreach (var seconds in new[] { 1, 15 })
             {
+                var presentation = seconds == 1 ? "countdown" : "shuffle-full";
+                saved["rafflePresentation"] = presentation;
                 saved["raffleDurationSeconds"] = seconds;
                 using var configured = new MemoryStream(CreateArchive(json.ToJsonString()));
                 await BoardArchive.RestoreAsync(configured, board);
                 using var roundTrip = new MemoryStream(await SaveAsync(board));
                 restored = await BoardArchive.RestoreAsync(roundTrip, new BoardStore());
+                Equal(presentation, restored.Elements.Single().RafflePresentation);
                 Equal<int?>(seconds, restored.Elements.Single().RaffleDurationSeconds);
             }
 

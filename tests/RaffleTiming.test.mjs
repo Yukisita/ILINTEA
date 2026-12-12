@@ -61,21 +61,22 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     const { advance, createScreen, timers } = setup(t);
     const base = { rosterId: 'roster', effectiveWinnerCount: 1 };
     const ready = { ...base, id: 'ready', phase: 'ready', characters: ['A'] };
+    const names = ['A'];
     const drawing = { ...ready, id: 'round', drawId: 'round', phase: 'shuffling', startsAt: 10_000, stopsAt: 13_000 };
     const stopped = { ...base, id: 'stopped', drawId: 'round', phase: 'stopped', labels: ['B'] };
     const revealed = { ...stopped, id: 'revealed', phase: 'revealed', labels: ['Bravo'] };
     const first = createScreen();
     const second = createScreen();
-    first.display(ready, true, true);
-    second.display(ready, true, true);
+    first.display(ready, true, true, 'shuffle', names);
+    second.display(ready, true, true, 'shuffle', names);
 
     advance(30);
-    first.display(drawing, true, true);
+    first.display(drawing, true, true, 'shuffle', names);
     advance(124);
     assert.equal(first.text.textContent, 'A');
     assert.equal(timers.get(1).at, 125);
     advance(125);
-    second.display(drawing, true, true);
+    second.display(drawing, true, true, 'shuffle', names);
     advance(130);
     first.display(stopped, true, true);
     second.display(stopped, true, true);
@@ -93,7 +94,7 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.equal(second.changes(), 1);
 
     const late = createScreen();
-    late.display(drawing, true, true);
+    late.display(drawing, true, true, 'shuffle', names);
     advance(575);
     late.display(stopped, true, true);
     assert.equal(late.button.disabled, true);
@@ -104,8 +105,8 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.equal(late.text.textContent, 'Bravo');
     assert.equal(late.changes(), 0);
 
-    first.display(ready, true, true);
-    first.display(drawing, true, true);
+    first.display(ready, true, true, 'shuffle', names);
+    first.display(drawing, true, true, 'shuffle', names);
     advance(4900);
     assert.equal(first.text.textContent, 'A');
     assert.equal(first.button.disabled, true);
@@ -133,12 +134,60 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.deepEqual(actions, ['reveal', 'next']);
 });
 
+test('partial shuffle randomly chooses candidates and then one grapheme from each chosen name', t => {
+    const { advance, createScreen } = setup(t);
+    const screen = createScreen();
+    const emoji = '👩🏽‍💻';
+    const names = [`A${emoji}`, 'B', 'CCC D'];
+    const picks = [0.99, 0, 0.99, 0.99, 0.4, 0.99, 0.5, 0];
+    t.mock.method(Math, 'random', () => picks.shift());
+    const draw = { id: 'draw', phase: 'shuffling', characters: ['A', 'B', 'C', 'D', emoji], effectiveWinnerCount: 2,
+        startsAt: 0, stopsAt: 1000 };
+    screen.display(draw, true, true, 'shuffle');
+    assert.equal(screen.text.textContent, '…\n…');
+    screen.display(draw, true, true, 'shuffle', names);
+    assert.equal(screen.text.textContent, `D\n${emoji}`);
+    advance(125);
+    assert.equal(screen.text.textContent, 'B\nC');
+});
+
+test('full shuffle samples intact roster names randomly before displaying the winners', async t => {
+    const { advance, createScreen } = setup(t);
+    const actions = [];
+    const screen = createScreen(async (_id, action) => { actions.push(action); });
+    const base = { rosterId: 'roster', effectiveWinnerCount: 2 };
+    const ready = { ...base, id: 'ready', phase: 'ready', characters: ['👩🏽‍💻'] };
+    screen.display(ready, true, true, 'shuffle-full');
+    assert.equal(screen.text.textContent, '…\n…');
+    const names = ['Ada Lovelace', '山田 花子', 'Mei 👩🏽‍💻'];
+    const picks = [0.99, 0, 0, 0];
+    t.mock.method(Math, 'random', () => picks.shift() ?? 0);
+    screen.display(ready, true, true, 'shuffle-full', names);
+    assert.equal(screen.text.textContent, `${names[2]}\n${names[0]}`);
+
+    const draw = { ...ready, id: 'drawing', drawId: 'draw', phase: 'shuffling', isFullShuffle: true, startsAt: 0, stopsAt: 1000 };
+    screen.display(draw, true, true, 'shuffle-full', names);
+    assert.equal(screen.button.disabled, true);
+    advance(125);
+    assert.equal(screen.text.textContent, `${names[0]}\n${names[2]}`);
+    advance(1000);
+    const result = { ...base, id: 'result', drawId: 'draw', phase: 'revealed', isFullShuffle: true, labels: ['Ada', 'Mei'] };
+    screen.display(result, true, true, 'shuffle-full');
+    assert.equal(screen.text.textContent, 'Ada\nMei');
+    assert.equal(screen.button.textContent, 'raffle.next');
+    assert.equal(screen.button.disabled, true);
+    advance(2020);
+    await screen.button.click();
+    assert.deepEqual(actions, ['next']);
+});
+
 test('a late screen stops shuffling at the one-second deadline', t => {
     const { advance, createScreen } = setup(t);
     const screen = createScreen();
     const base = { rosterId: 'roster', effectiveWinnerCount: 1, drawId: 'draw' };
     advance(400);
-    screen.display({ ...base, id: 'draw', phase: 'shuffling', characters: ['A'], startsAt: 0, stopsAt: 1000 }, true, true);
+    screen.display({ ...base, id: 'draw', phase: 'shuffling', characters: ['A'], startsAt: 0, stopsAt: 1000 },
+        true, true, 'shuffle', ['A']);
     assert.equal(screen.text.textContent, 'A');
     advance(1000);
     screen.display({ ...base, id: 'stopped', phase: 'stopped', labels: ['B'] }, true, true);

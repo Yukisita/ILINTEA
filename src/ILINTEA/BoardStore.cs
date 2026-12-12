@@ -80,7 +80,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             var element = elements.Find(item => item.Id == elementId);
             if (element is not { Visible: true } || element.DisplaySchedule?.At > now ||
                 !raffles.TryGetValue(elementId, out var raffle)) return null;
-            var delay = raffle.Control(id, action, now, element.RafflePresentation == Raffle.Countdown,
+            var delay = raffle.Control(id, action, now, element.RafflePresentation,
                 element.RaffleDurationSeconds ?? Raffle.DefaultDurationSeconds);
             if (delay is null) return null;
             if (delay > TimeSpan.Zero) _ = FinishRaffleAsync(elementId, raffle.Snapshot!.Id, delay.Value);

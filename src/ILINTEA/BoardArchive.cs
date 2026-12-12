@@ -230,7 +230,7 @@ public static class BoardArchive
             if (saved is null || saved.Id == Guid.Empty || !ids.Add(saved.Id)
                 || saved.Kind is not ("text" or "clock" or "image" or "script" or "alarm" or "raffle")
                 || (saved.RafflePresentation is not null &&
-                    (saved.Kind != "raffle" || saved.RafflePresentation != Raffle.Countdown))
+                    (saved.Kind != "raffle" || saved.RafflePresentation is not (Raffle.Countdown or Raffle.FullShuffle)))
                 || (saved.RaffleDurationSeconds is { } seconds &&
                     (saved.Kind != "raffle" || !Raffle.IsDurationValid(seconds)))
                 || saved.CountdownText is null || saved.Color is null || saved.Align is null

@@ -67,7 +67,8 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
             presentation.value = element.rafflePresentation ?? 'shuffle';
             duration.value = String(element.raffleDurationSeconds ?? 3);
         }
-        showMessage('raffle-config-status', isLocked(selection) ? t('raffle.configLocked') : '');
+        showMessage('raffle-config-status', isLocked(selection)
+            ? t(raffle.isFullShuffle ? 'raffle.configLockedFull' : 'raffle.configLocked') : '');
         showMessage('raffle-roster-summary', name && raffle
             ? t('raffle.rosterSummary', { name, count: raffle.candidateCount }) : '');
         showMessage('raffle-count-warning', raffle && raffle.winnerCount > raffle.candidateCount

@@ -48,7 +48,8 @@ public record BoardSnapshot(long Revision, long ServerTime, Element[] Elements, 
 
 public record RaffleSnapshot(Guid Id, string Phase, int CandidateCount, int WinnerCount,
     string[]? Characters = null, string[]? Labels = null, long? StartsAt = null, long? StopsAt = null,
-    RaffleHintRange[]? HintRanges = null, Guid RosterId = default, Guid? DrawId = null, bool IsCountdown = false)
+    RaffleHintRange[]? HintRanges = null, Guid RosterId = default, Guid? DrawId = null, bool IsCountdown = false,
+    bool IsFullShuffle = false)
 {
     public int EffectiveWinnerCount => Math.Min(WinnerCount, CandidateCount);
 }

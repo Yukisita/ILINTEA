@@ -8,6 +8,7 @@ internal sealed record RaffleRosterReview(Guid RosterId, string? FileName, IEnum
 internal sealed class Raffle
 {
     internal const string Countdown = "countdown";
+    internal const string FullShuffle = "shuffle-full";
     internal const int DefaultDurationSeconds = 3;
 
     internal static bool IsDurationValid(int seconds) => seconds is >= 1 and <= 15;
@@ -34,7 +35,7 @@ internal sealed class Raffle
         return true;
     }
 
-    public TimeSpan? Control(Guid id, string action, DateTimeOffset now, bool countdown, int durationSeconds)
+    public TimeSpan? Control(Guid id, string action, DateTimeOffset now, string? presentation, int durationSeconds)
     {
         if (Snapshot is not { } current || current.Id != id) return null;
 
@@ -46,9 +47,11 @@ internal sealed class Raffle
             case ("ready", "start"):
                 var delay = TimeSpan.FromSeconds(durationSeconds);
                 var drawId = Guid.NewGuid();
+                var countdown = presentation == Countdown;
                 Snapshot = current with
                 {
                     Id = drawId, DrawId = drawId, Phase = "shuffling", IsCountdown = countdown,
+                    IsFullShuffle = presentation == FullShuffle,
                     Characters = countdown ? null : current.Characters,
                     StartsAt = now.ToUnixTimeMilliseconds(),
                     StopsAt = (now + delay).ToUnixTimeMilliseconds()
@@ -80,8 +83,9 @@ internal sealed class Raffle
         // Select distinct rows with a partial Fisher–Yates shuffle; animation never supplies the winner.
         var candidates = (RaffleEntry[])roster!.Entries.Clone();
         var winners = new string[current.EffectiveWinnerCount];
-        var hintRanges = current.IsCountdown ? null : new RaffleHintRange[winners.Length];
-        var hints = current.IsCountdown ? null : new string[winners.Length];
+        var showHint = !current.IsCountdown && !current.IsFullShuffle;
+        var hintRanges = showHint ? new RaffleHintRange[winners.Length] : null;
+        var hints = showHint ? new string[winners.Length] : null;
         for (var i = 0; i < winners.Length; i++)
         {
             var selected = RandomNumberGenerator.GetInt32(i, candidates.Length);
@@ -94,11 +98,11 @@ internal sealed class Raffle
             hintRanges[i] = new(hint.Start, hint.Text.Length);
         }
 
-        result = (winners, hintRanges);
+        result = current.IsFullShuffle ? null : (winners, hintRanges);
         Snapshot = current with
         {
-            Id = Guid.NewGuid(), Phase = "stopped",
-            Characters = null, Labels = hints, StartsAt = null, StopsAt = null
+            Id = Guid.NewGuid(), Phase = current.IsFullShuffle ? "revealed" : "stopped",
+            Characters = null, Labels = current.IsFullShuffle ? winners : hints, StartsAt = null, StopsAt = null
         };
         return true;
     }
