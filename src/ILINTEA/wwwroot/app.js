@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-padding';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=collapsible-settings';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -72,6 +72,21 @@ try {
     flipX = localStorage.getItem('prompter.flipX') === 'true';
     flipY = localStorage.getItem('prompter.flipY') === 'true';
 } catch { /* Display still works when browser storage is disabled. */ }
+
+if (!viewer) {
+    for (const group of document.querySelectorAll('.property-editor details')) {
+        const key = `prompter.settings.${group.id}.open`;
+        try {
+            const saved = localStorage.getItem(key);
+            if (saved !== null) group.open = saved === 'true';
+        } catch { /* 保存できない環境では初期状態を使用する。 */ }
+        group.addEventListener('toggle', () => {
+            try {
+                localStorage.setItem(key, String(group.open));
+            } catch { /* 保存できなくても開閉は可能。 */ }
+        });
+    }
+}
 
 function notify(message) {
     clearTimeout(noticeTimer);
@@ -494,8 +509,8 @@ function renderProperties() {
     $('property-title').textContent = element ? t('properties.kindTitle', { kind: t(kinds[element.kind]) }) : t('properties.title');
     if (!element) return;
     const button = element.raffleButton;
-    $('element-position-title').textContent = t(button ? 'raffle.resultPosition' : 'position.title');
-    $('raffle-button-position').hidden = !button;
+    $('raffle-result-title').hidden = !button;
+    $('raffle-button-settings').hidden = !button;
     renderPositionLimits(element);
     if (button) renderPositionLimits(button, 'raffle-button-');
     const values = button ? { ...element, ...raffleButtonPatch(button) } : element;
