@@ -1,8 +1,8 @@
 import { clockFitSamples } from './clock-format.js?v=20261109-auto-fit';
 
-export const minimumFontSize = 12;
-const minimumRaffleResultFontSize = 8;
-const preferredAlarmGap = 12;
+export const minimumFontSize = 18;
+const minimumRaffleResultFontSize = 12;
+const preferredAlarmGap = 18;
 let textMetricsContext;
 
 // Search integer CSS pixels; the manual font-size limit does not apply here.

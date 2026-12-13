@@ -3,16 +3,16 @@ import { test } from 'node:test';
 import { fittedFontSize, alarmFitSample, createAutoFitter } from '../src/ILINTEA/wwwroot/auto-fit.js';
 
 test('auto-fit finds the largest fitting integer, including above the manual limit', () => {
-    for (const [maximum, limit, expected] of [[720, 351, 351], [200, 400, 200], [48, 12, 12], [80, 2, 12]]) {
+    for (const [maximum, limit, expected] of [[720, 351, 351], [200, 400, 200], [72, 18, 18], [120, 2, 18]]) {
         let measurements = 0;
         assert.equal(fittedFontSize(maximum, size => { measurements++; return size <= limit; }), expected);
-        assert.ok(measurements <= Math.ceil(Math.log2(Math.max(1, maximum - 11))));
+        assert.ok(measurements <= Math.ceil(Math.log2(Math.max(1, maximum - 17))));
     }
 });
 
 test('tiny or empty measuring areas still have a finite minimum size', () => {
-    for (const maximum of [0, 1, 11, 12]) {
-        assert.equal(fittedFontSize(maximum, () => false), 12);
+    for (const maximum of [0, 1, 17, 18]) {
+        assert.equal(fittedFontSize(maximum, () => false), 18);
     }
 });
 

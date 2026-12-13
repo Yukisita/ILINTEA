@@ -12,13 +12,13 @@ public record BorderSettings([property: JsonRequired] bool Enabled, [property: J
     [property: JsonRequired] int Width)
 {
     internal static BorderSettings ForElement(string kind) =>
-        kind == "alarm" ? new(true, "#ffc107", 4) : new(false, "#ffffff", 2);
+        kind == "alarm" ? new(true, "#ffc107", 6) : new(false, "#ffffff", 3);
 
     internal bool IsValid() => Color is not null && PatchValidation.IsColorValid(Color) && Width is >= 1 and <= 100;
 }
 
 public record Element(Guid Id, string Kind, double X, double Y, double Width, double Height,
-    string Text = "", int FontSize = 64, string Color = "#ffffff", string Align = "left", bool Visible = true,
+    string Text = "", int FontSize = 96, string Color = "#ffffff", string Align = "left", bool Visible = true,
     ScriptPlayback? Playback = null, DisplaySchedule? DisplaySchedule = null, string CountdownText = "",
     long ImageRevision = 0, AlarmSchedule? AlarmSchedule = null,
     int ClockHourFormat = 24, bool ClockShowSeconds = true, bool AutoFit = false, RaffleSnapshot? Raffle = null,
@@ -35,24 +35,19 @@ public record RaffleButtonLayout(double X, double Y, double Width, double Height
     public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = new(true, "#ffffff", 1);
 
-    internal static RaffleButtonLayout Default { get; } = new(1000, 250, 232, 112);
+    internal static RaffleButtonLayout Default { get; } = new(1500, 375, 348, 168) { Border = new(true, "#ffffff", 2) };
 
     internal RaffleButtonLayout Scale(double scaleX, double scaleY) =>
         this with { X = X * scaleX, Y = Y * scaleY, Width = Width * scaleX, Height = Height * scaleY };
 
     internal RaffleButtonLayout Clamp(CanvasSettings canvas)
     {
-        var width = Math.Clamp(Width, 80, canvas.Width);
-        var height = Math.Clamp(Height, 48, canvas.Height);
-        return this with
-        {
-            X = Math.Clamp(X, 0, canvas.Width - width), Y = Math.Clamp(Y, 0, canvas.Height - height),
-            Width = width, Height = height
-        };
+        var bounds = canvas.ClampBounds(X, Y, Width, Height);
+        return this with { X = bounds.X, Y = bounds.Y, Width = bounds.Width, Height = bounds.Height };
     }
 }
 
-public record ScriptPlayback(double Speed = 30, double Offset = 0, DateTimeOffset? StartedAt = null)
+public record ScriptPlayback(double Speed = 45, double Offset = 0, DateTimeOffset? StartedAt = null)
 {
     public double PositionAt(DateTimeOffset now) => Offset +
         (StartedAt is { } start ? Math.Max(0, (now - start).TotalSeconds) * Speed : 0);
@@ -62,10 +57,50 @@ public record DisplaySchedule(Guid Id, DateTimeOffset At);
 public record AlarmSchedule(Guid Id, DateTimeOffset At, DateTimeOffset? CreatedAt = null);
 public record ScreenHighlight(Guid Id, DateTimeOffset Until);
 
-public record CanvasSettings(string AspectRatio = "16:9", string BackgroundColor = "#000000")
+public record CanvasSettings
 {
-    public double Width => AspectRatio switch { "9:16" => 720, "3:4" => 960, _ => 1280 };
-    public double Height => AspectRatio switch { "16:9" => 720, "4:3" => 960, _ => 1280 };
+    internal const int BaseWidth = 1920;
+    internal const int BaseHeight = BaseWidth * 9 / 16;
+    internal const int MinWidth = 120;
+    internal const int MinHeight = 72;
+
+    public string AspectRatio { get; }
+    public string BackgroundColor { get; }
+    public double Width { get; }
+    public double Height { get; }
+
+    public CanvasSettings(string aspectRatio = "16:9", string backgroundColor = "#000000")
+    {
+        (Width, Height) = GetSize(aspectRatio) ?? throw new ArgumentException(nameof(aspectRatio));
+        AspectRatio = aspectRatio;
+        BackgroundColor = backgroundColor;
+    }
+
+    private static double Pixel(double value) => Math.Round(value, MidpointRounding.AwayFromZero);
+
+    internal (double X, double Y, double Width, double Height) ClampBounds(double x, double y, double width, double height)
+    {
+        // 丸めた寸法を基準に、右端と下端でのはみ出しを防ぐ。
+        width = Math.Clamp(Pixel(width), MinWidth, Width);
+        height = Math.Clamp(Pixel(height), MinHeight, Height);
+        return (Math.Clamp(Pixel(x), 0, Width - width), Math.Clamp(Pixel(y), 0, Height - height), width, height);
+    }
+
+    internal static (double Width, double Height)? GetSize(string ratio)
+    {
+        if (ratio.Length is < 3 or > 9 || ratio.Split(':') is not [var horizontal, var vertical])
+            return null;
+
+        static int Parse(string value) => value.Length is >= 1 and <= 4 && value.All(char.IsAsciiDigit)
+            ? int.Parse(value) : 0;
+
+        int x = Parse(horizontal), y = Parse(vertical);
+        if (x == 0 || y == 0) return null;
+        var longest = Math.Max(x, y);
+        var width = (double)BaseWidth * x / longest;
+        var height = (double)BaseWidth * y / longest;
+        return width >= MinWidth && height >= MinHeight ? (Pixel(width), Pixel(height)) : null;
+    }
 }
 
 public record BoardSnapshot(long Revision, long ServerTime, Element[] Elements, CanvasSettings Canvas,

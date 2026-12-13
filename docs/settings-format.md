@@ -45,7 +45,7 @@ omit them use 24-hour display with hours, minutes and seconds.
 
 Text, clock, and alarm elements store the optional boolean `autoFit` (default
 false). New elements of these kinds enable it, while archives that omit it retain
-manual sizing for compatibility. `fontSize` always stores the manual size (12–160),
+manual sizing for compatibility. `fontSize` always stores the manual size (12–240),
 even when auto-fit is enabled; the fitted display size is calculated by each client
 and is not saved. Script and image elements do not use auto-fit.
 
@@ -59,6 +59,14 @@ entries from modifying the restored board. A successful restore publishes one
 state update; invalid files never modify the board.
 
 Keep the saved DTOs separate from runtime models. This release uses format version 1.
+The longer canvas edge is 1920 CSS pixels. The aspect ratio uses two integers
+from 1 to 9999 separated by a colon. Both dimensions must accommodate the
+minimum element size of 120 × 72. The shorter edge and all element and button
+bounds are rounded to whole pixels. The viewer scales this canvas to fit its window.
+
+Earlier archives keep their saved coordinates and pixel values. Frames smaller
+than 120 × 72 expand to the minimum dimensions and stay inside the canvas.
+
 Unknown JSON properties are ignored. Unsupported versions and unknown element
 kinds are rejected rather than restored partially. Test round trips and failure
 atomicity whenever changing this format.

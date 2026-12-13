@@ -172,7 +172,7 @@ internal static class BoardArchiveTests
             Equal<ScreenHighlight?>(null, target.Snapshot().Highlight);
         });
 
-        // A fixed fixture protects the current contract independently of the exporter.
+        // A fixed fixture protects the legacy contract independently of the exporter.
         const string currentManifest = """
             {
               "format": "ILINTEA", "version": 1,
@@ -183,7 +183,7 @@ internal static class BoardArchiveTests
               }]
             }
             """;
-        await Run("Current settings files use defaults for omitted optional fields", async () =>
+        await Run("Existing settings retain their original values for omitted optional fields", async () =>
         {
             var target = new BoardStore();
             using var archive = new MemoryStream(CreateArchive(currentManifest));
@@ -192,11 +192,45 @@ internal static class BoardArchiveTests
             var element = restored.Elements.Single();
             Equal("", element.Text);
             Equal(64, element.FontSize);
+            Equal(10, element.X);
+            Equal(20, element.Y);
+            Equal(200, element.Width);
+            Equal(100, element.Height);
             Assert(!element.AutoFit, "Legacy settings enabled auto-fit");
             Equal("#ffffff", element.Color);
             Equal("transparent", element.BackgroundColor);
             Equal("left", element.Align);
             Assert(!element.Visible && element.CountdownText == "", "Optional fields lost their defaults");
+        });
+
+        await Run("Portrait layouts retain saved values and custom ratios survive re-export", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["canvas"]!["aspectRatio"] = "9:16";
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["padding"] = JsonNode.Parse("""{"top":1,"bottom":2,"left":3,"right":4}""");
+            saved["border"] = JsonNode.Parse("""{"enabled":true,"color":"#123456","width":100}""");
+            saved["raffleButton"] = JsonNode.Parse("""{"x":640,"y":1232,"width":80,"height":48}""");
+            var board = new BoardStore();
+            using var legacy = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var restored = await BoardArchive.RestoreAsync(legacy, board);
+            Equal(1080, restored.Canvas.Width);
+            Equal(1920, restored.Canvas.Height);
+            var element = restored.Elements.Single();
+            Equal(new PaddingSettings(1, 2, 3, 4), element.Padding);
+            Equal(100, element.Border.Width);
+            Equal(640, element.RaffleButton!.X);
+            Equal(1232, element.RaffleButton.Y);
+            Equal(120, element.RaffleButton.Width);
+            Equal(72, element.RaffleButton.Height);
+            board.UpdateCanvas(new("3440:1440", null));
+            var expected = board.Snapshot().Elements.Single();
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var reloaded = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("3440:1440", reloaded.Canvas.AspectRatio);
+            var actual = reloaded.Elements.Single();
+            Equal(expected with { Id = actual.Id }, actual);
         });
 
         await Run("An element background can return to transparent without changing its text color", async () =>
@@ -265,7 +299,7 @@ internal static class BoardArchiveTests
         {
             foreach (var kind in new[] { "text", "clock", "image", "script", "raffle", "alarm" })
             {
-                var expected = kind == "alarm" ? new BorderSettings(true, "#ffc107", 4) : new(false, "#ffffff", 2);
+                var expected = kind == "alarm" ? new BorderSettings(true, "#ffc107", 6) : new(false, "#ffffff", 3);
                 Equal(expected, new BoardStore().Add(kind)!.Border);
                 var legacy = JsonNode.Parse(currentManifest)!;
                 legacy["elements"]![0]!["kind"] = kind;
@@ -283,7 +317,7 @@ internal static class BoardArchiveTests
 
             var board = new BoardStore();
             var raffle = board.Add("raffle")!;
-            Equal(new BorderSettings(true, "#ffffff", 1), raffle.RaffleButton!.Border);
+            Equal(new BorderSettings(true, "#ffffff", 2), raffle.RaffleButton!.Border);
             var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
                 Border: new(false, "#123456", 100), RaffleButtonBorder: new(true, "#abcdef", 1));
             Assert(patch.IsValid(), "Valid border rejected");
@@ -635,7 +669,7 @@ internal static class BoardArchiveTests
                 json => json["elements"]![0]!["width"] = -1,
                 json => json["elements"]![0]!["x"] = 9000,
                 json => json["elements"]![0]!["color"] = "#123456\n",
-                json => json["elements"]![0]!["scriptSpeed"] = 201,
+                json => json["elements"]![0]!["scriptSpeed"] = 301,
                 json => json["elements"]![0]!["clockHourFormat"] = 13,
                 json => json["elements"]![0]!["clockShowSeconds"] = "false"
             ];

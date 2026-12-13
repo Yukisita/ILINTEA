@@ -8,13 +8,13 @@ Run("Patches clamp element size and position to the canvas", () =>
     var element = board.Update(id, Patch(x: -100, y: 9000, width: 1, height: 9000))!;
     Equal(0, element.X);
     Equal(0, element.Y);
-    Equal(80, element.Width);
-    Equal(720, element.Height);
+    Equal(120, element.Width);
+    Equal(1080, element.Height);
     element = board.Update(id, Patch(x: 9000, y: 9000, width: 9000, height: 1))!;
     Equal(0, element.X);
-    Equal(672, element.Y);
-    Equal(1280, element.Width);
-    Equal(48, element.Height);
+    Equal(1008, element.Y);
+    Equal(1920, element.Width);
+    Equal(72, element.Height);
 });
 
 Run("Partial patches retain placement and unrelated properties", () =>
@@ -70,6 +70,21 @@ Run("Clock hour format validation accepts only 12 or 24", () =>
         Assert(!(Patch() with { ClockHourFormat = format }).IsValid(), "Invalid hour format accepted");
 });
 
+Run("Custom ratios use the FHD long edge and leave space for minimum element bounds", () =>
+{
+    foreach (var (ratio, width, height) in new[] { ("16:9", 1920, 1080), ("4:3", 1920, 1440),
+        ("21:9", 1920, 823), ("9:21", 823, 1920), ("16:10", 1920, 1200),
+        ("9:16", 1080, 1920), ("1:16", 120, 1920), ("3840:2160", 1920, 1080) })
+    {
+        Assert(new CanvasPatch(ratio, null).IsValid(), ratio);
+        var canvas = new CanvasSettings(ratio);
+        Equal(width, canvas.Width);
+        Equal(height, canvas.Height);
+    }
+    foreach (var ratio in new[] { "", "1", "0:1", "1:0", "-1:1", "1.5:1", "1:2:3", "1:17", "27:1", "10000:9999", "1:1 " })
+        Assert(!new CanvasPatch(ratio, null).IsValid(), ratio);
+});
+
 Run("Aspect ratio changes scale position and size proportionally", () =>
 {
     var board = new BoardStore();
@@ -77,23 +92,51 @@ Run("Aspect ratio changes scale position and size proportionally", () =>
     board.Update(id, Patch(x: 200, y: 100, width: 400, height: 200));
     board.UpdateCanvas(new("9:16", null));
     var element = board.Snapshot().Elements.Single();
-    Equal(112.5, element.X);
-    Equal(100 * (1280d / 720), element.Y);
+    Equal(113, element.X);
+    Equal(178, element.Y);
     Equal(225, element.Width);
-    Equal(200 * (1280d / 720), element.Height);
+    Equal(356, element.Height);
+});
+
+Run("Custom ratios keep element and raffle button fields on whole pixels", () =>
+{
+    var board = new BoardStore();
+    board.UpdateCanvas(new("21:9", null));
+    var text = board.Add("text")!;
+    Equal(137, text.Y);
+    Equal(206, text.Height);
+    var raffle = board.Add("raffle")!;
+    board.Update(raffle.Id, Patch(x: 1799.5, y: 750.5, width: 120.5, height: 72.5) with
+    {
+        RaffleButtonX = 1799.5, RaffleButtonY = 750.5, RaffleButtonWidth = 120.5, RaffleButtonHeight = 72.5
+    });
+    foreach (var ratio in new[] { "21:9", "9:21", "3440:1440", "16:9" })
+    {
+        var canvas = board.UpdateCanvas(new(ratio, null));
+        void Check(double x, double y, double width, double height)
+        {
+            Assert(new[] { x, y, width, height }.All(double.IsInteger), "Fractional layout value");
+            Assert(x >= 0 && y >= 0 && x + width <= canvas.Width && y + height <= canvas.Height, "Outside canvas");
+        }
+        foreach (var item in board.Snapshot().Elements)
+        {
+            Check(item.X, item.Y, item.Width, item.Height);
+            if (item.RaffleButton is { } button) Check(button.X, button.Y, button.Width, button.Height);
+        }
+    }
 });
 
 Run("Elements stay within every supported canvas after creation and resizing", () =>
 {
     var board = new BoardStore();
-    foreach (var ratio in new[] { "16:9", "4:3", "1:1", "3:4", "9:16", "16:9" })
+    foreach (var ratio in new[] { "16:9", "4:3", "1:1", "3:4", "9:16", "3440:1440", "1:16", "26:1", "16:9" })
     {
         board.UpdateCanvas(new(ratio, null));
         var added = board.Add("clock")!;
         board.Update(added.Id, Patch(x: 9000, y: 9000, width: 1, height: 1));
         var snapshot = board.Snapshot();
         foreach (var element in snapshot.Elements)
-            Assert(element.Width >= 80 && element.Height >= 48 && element.X >= 0 && element.Y >= 0
+            Assert(element.Width >= 120 && element.Height >= 72 && element.X >= 0 && element.Y >= 0
                 && element.X + element.Width <= snapshot.Canvas.Width
                 && element.Y + element.Height <= snapshot.Canvas.Height, "Element exceeds canvas bounds");
     }
@@ -200,15 +243,15 @@ Run("Playback retains its position across speed changes, pause and resume", () =
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(3);
     var playback = board.ControlScript(id, new("speed", 60))!.Playback!;
-    Equal(90, playback.PositionAt(clock.Now));
+    Equal(135, playback.PositionAt(clock.Now));
     clock.Now += TimeSpan.FromSeconds(2);
     playback = board.ControlScript(id, new("pause", null))!.Playback!;
-    Equal(210, playback.Offset);
+    Equal(255, playback.Offset);
     Equal<DateTimeOffset?>(null, playback.StartedAt);
     clock.Now += TimeSpan.FromSeconds(5);
     playback = board.ControlScript(id, new("play", null))!.Playback!;
     clock.Now += TimeSpan.FromSeconds(2);
-    Equal(330, playback.PositionAt(clock.Now));
+    Equal(375, playback.PositionAt(clock.Now));
     playback = board.ControlScript(id, new("reset", null))!.Playback!;
     Equal(0, playback.Offset);
     Equal<DateTimeOffset?>(null, playback.StartedAt);
@@ -227,12 +270,12 @@ Run("Scheduled playback waits until its start and cannot be canceled at or after
     Equal<DateTimeOffset?>(schedule.At, scheduled.Playback!.StartedAt);
     clock.Now += TimeSpan.FromSeconds(9);
     var playback = board.ControlScript(id, new("speed", 50))!.Playback!;
-    Equal(60, playback.PositionAt(clock.Now));
+    Equal(90, playback.PositionAt(clock.Now));
     clock.Now += TimeSpan.FromSeconds(1);
-    Equal(60, playback.PositionAt(clock.Now));
+    Equal(90, playback.PositionAt(clock.Now));
     Assert(!board.CancelDisplay(id, schedule.Id), "Display canceled at its start time");
     clock.Now += TimeSpan.FromSeconds(1);
-    Equal(110, playback.PositionAt(clock.Now));
+    Equal(140, playback.PositionAt(clock.Now));
     Assert(!board.CancelDisplay(id, schedule.Id), "Display canceled after its start time");
 });
 
@@ -248,7 +291,7 @@ Run("Canceling a future display hides it and pauses playback at its current posi
     Assert(board.CancelDisplay(id, schedule.Id), "Future display was not canceled");
     var element = board.Snapshot().Elements.Single();
     Assert(!element.Visible && element.DisplaySchedule is null, "Canceled display is still scheduled or visible");
-    Equal(60, element.Playback!.Offset);
+    Equal(90, element.Playback!.Offset);
     Equal<DateTimeOffset?>(null, element.Playback.StartedAt);
 });
 
@@ -486,12 +529,12 @@ Run("Manual display and text changes preserve scheduled playback rules", () =>
     var shown = board.Update(id, Patch() with { Visible = true })!;
     Equal<DisplaySchedule?>(null, shown.DisplaySchedule);
     Equal<DateTimeOffset?>(clock.Now, shown.Playback!.StartedAt);
-    Equal(60, shown.Playback.Offset);
+    Equal(90, shown.Playback.Offset);
     board.ScheduleDisplay(id, 10);
     var hidden = board.Update(id, Patch() with { Visible = false })!;
     Equal<DisplaySchedule?>(null, hidden.DisplaySchedule);
     Equal<DateTimeOffset?>(null, hidden.Playback!.StartedAt);
-    Equal(60, hidden.Playback.Offset);
+    Equal(90, hidden.Playback.Offset);
     board.ControlScript(id, new("play", null));
     var schedule = board.ScheduleDisplay(id, 10)!.DisplaySchedule;
     var edited = board.Update(id, Patch(text: "replacement"))!;
