@@ -6,7 +6,9 @@ function setup(t) {
     const createNode = () => ({
         isConnected: true,
         style: { removeProperty() {} },
-        append() {},
+        append(child) { this.firstElementChild ??= child; },
+        get textContent() { return this.firstElementChild?.textContent ?? this.text ?? ''; },
+        set textContent(value) { this.firstElementChild = null; this.text = value; },
         replaceChildren(fragment) { this.textContent = fragment.textContent; },
         addEventListener(type, listener) { this[type] = listener; },
         setAttribute() {}
@@ -69,9 +71,14 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     const second = createScreen();
     first.display(ready, true, true, 'shuffle', names);
     second.display(ready, true, true, 'shuffle', names);
+    const label = first.button.firstElementChild;
+    assert.equal(label.className, 'raffle-button-label');
+    assert.equal(label.textContent, 'raffle.start');
 
     advance(30);
     first.display(drawing, true, true, 'shuffle', names);
+    assert.equal(first.button.firstElementChild, label);
+    assert.equal(label.textContent, 'raffle.phase.shuffling');
     advance(124);
     assert.equal(first.text.textContent, 'A');
     assert.equal(timers.get(1).at, 125);

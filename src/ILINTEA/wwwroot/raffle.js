@@ -31,6 +31,9 @@ export function createRaffleDisplay(content, buttonBox, {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'raffle-button';
+    const actionLabel = document.createElement('span');
+    actionLabel.className = 'raffle-button-label';
+    action.append(actionLabel);
     content.append(text);
     buttonBox.append(action);
 
@@ -55,7 +58,7 @@ export function createRaffleDisplay(content, buttonBox, {
         action.hidden = !snapshot && !editable;
         action.disabled = !interactive || !connection || busy || !snapshot || phase === 'shuffling' ||
             nextDrawTimer !== undefined;
-        action.textContent = t(phase === 'shuffling' ? 'raffle.phase.shuffling'
+        actionLabel.textContent = t(phase === 'shuffling' ? 'raffle.phase.shuffling'
             : `raffle.${actionForPhase[phase] ?? 'start'}`);
     }
 

@@ -19,7 +19,7 @@ internal sealed record SavedElement(Guid Id, string Kind, double X, double Y, do
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null,
     string? BackgroundColor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RaffleDurationSeconds = null,
-    BorderSettings? Border = null);
+    BorderSettings? Border = null, PaddingSettings? Padding = null);
 internal sealed record BoardBackupState(CanvasSettings Canvas, Element[] Elements, Dictionary<Guid, ImageData> Images);
 
 public sealed class BoardArchiveException(string errorKey) : Exception(errorKey)
@@ -46,6 +46,7 @@ public static class BoardArchive
                 ? RaffleButtonLayout.Default.Scale(canvas.Width / 1280, canvas.Height / 720).Clamp(canvas) : null;
         if (element.Kind != "raffle" || !double.IsFinite(button.X) || !double.IsFinite(button.Y) ||
             !double.IsFinite(button.Width) || !double.IsFinite(button.Height) || button.Clamp(canvas) != button ||
+            button.Padding is null || !button.Padding.IsValid() ||
             button.Border is null || !button.Border.IsValid() ||
             button.BackgroundColor is null || !PatchValidation.IsBackgroundColorValid(button.BackgroundColor))
             throw new BoardArchiveException("errors.settingsFileFormat");
@@ -63,7 +64,7 @@ public static class BoardArchive
                 element.CountdownText, element.Playback?.Speed ?? 30,
                 element.ClockHourFormat, element.ClockShowSeconds,
                 element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
-                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border)).ToArray());
+                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border, element.Padding)).ToArray());
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         await using (var manifest = archive.CreateEntry(ManifestName, CompressionLevel.Optimal).Open())
             await JsonSerializer.SerializeAsync(manifest, configuration, Json, cancellationToken);
@@ -242,7 +243,7 @@ public static class BoardArchive
                 || !new ElementPatch(saved.X, saved.Y, saved.Width, saved.Height, saved.Text,
                     saved.FontSize, saved.Color, saved.Align, saved.Visible, saved.CountdownText,
                     saved.ClockHourFormat, saved.ClockShowSeconds, BackgroundColor: saved.BackgroundColor,
-                    Border: saved.Border).IsValid()
+                    Border: saved.Border, Padding: saved.Padding).IsValid()
                 || saved.Width < 80 || saved.Height < 48 || saved.X < 0 || saved.Y < 0
                 || saved.Width > canvas.Width || saved.Height > canvas.Height
                 || saved.X > canvas.Width - saved.Width || saved.Y > canvas.Height - saved.Height
@@ -260,7 +261,10 @@ public static class BoardArchive
                 RafflePresentation: saved.RafflePresentation,
                 BackgroundColor: saved.BackgroundColor ?? "transparent",
                 RaffleDurationSeconds: saved.RaffleDurationSeconds)
-                { Border = saved.Border ?? BorderSettings.ForElement(saved.Kind) });
+                {
+                    Border = saved.Border ?? BorderSettings.ForElement(saved.Kind),
+                    Padding = saved.Padding ?? new(0, 0, 0, 0)
+                });
             if (saved.Kind != "image") continue;
             var entry = SingleEntry(archive, ImageName(saved.Id));
             if (entry.Length is <= 0 or > UploadLimits.MaxFileBytes)

@@ -296,6 +296,30 @@ internal static class BoardArchiveTests
             Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
         });
 
+        await Run("Element and button padding are independent and survive archive restore", async () =>
+        {
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new PaddingSettings(0, 0, 0, 0), raffle.Padding);
+            Equal(raffle.Padding, raffle.RaffleButton!.Padding);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Padding: new(10, 20, 30, 40), RaffleButtonPadding: new(4, 3, 2, 1));
+            Assert(patch.IsValid(), "Valid padding rejected");
+            board.Update(raffle.Id, patch);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Padding, restored.Padding);
+            Equal(patch.RaffleButtonPadding, restored.RaffleButton!.Padding);
+
+            var invalid = new PaddingSettings(0, 0, 0, -1);
+            Assert(!(patch with { Padding = invalid }).IsValid() && !(patch with { RaffleButtonPadding = invalid }).IsValid(),
+                "Invalid padding accepted");
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["padding"] = System.Text.Json.JsonSerializer.SerializeToNode(invalid);
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
         await Run("Invalid borders are rejected in patches and archives", async () =>
         {
             var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);

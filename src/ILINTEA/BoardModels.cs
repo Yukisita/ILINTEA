@@ -2,6 +2,12 @@ using System.Text.Json.Serialization;
 
 namespace ILINTEA;
 
+public record PaddingSettings([property: JsonRequired] int Top, [property: JsonRequired] int Bottom,
+    [property: JsonRequired] int Left, [property: JsonRequired] int Right)
+{
+    internal bool IsValid() => Top >= 0 && Bottom >= 0 && Left >= 0 && Right >= 0;
+}
+
 public record BorderSettings([property: JsonRequired] bool Enabled, [property: JsonRequired] string Color,
     [property: JsonRequired] int Width)
 {
@@ -19,12 +25,14 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent",
     int? RaffleDurationSeconds = null)
 {
+    public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
 }
 
 public record RaffleButtonLayout(double X, double Y, double Width, double Height, string BackgroundColor = "transparent")
 {
+    public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = new(true, "#ffffff", 1);
 
     internal static RaffleButtonLayout Default { get; } = new(1000, 250, 232, 112);

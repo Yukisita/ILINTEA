@@ -24,7 +24,8 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
     int? ClockHourFormat = null, bool? ClockShowSeconds = null, bool? AutoFit = null,
     double? RaffleButtonX = null, double? RaffleButtonY = null,
     double? RaffleButtonWidth = null, double? RaffleButtonHeight = null, string? BackgroundColor = null,
-    string? RaffleButtonBackgroundColor = null, BorderSettings? Border = null, BorderSettings? RaffleButtonBorder = null)
+    string? RaffleButtonBackgroundColor = null, BorderSettings? Border = null, BorderSettings? RaffleButtonBorder = null,
+    PaddingSettings? Padding = null, PaddingSettings? RaffleButtonPadding = null)
 {
     public bool IsValid() =>
         new[] { X, Y, Width, Height, RaffleButtonX, RaffleButtonY, RaffleButtonWidth, RaffleButtonHeight }
@@ -35,6 +36,7 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
         PatchValidation.IsColorValid(Color) &&
         PatchValidation.IsBackgroundColorValid(BackgroundColor) &&
         PatchValidation.IsBackgroundColorValid(RaffleButtonBackgroundColor) &&
+        (Padding?.IsValid() ?? true) && (RaffleButtonPadding?.IsValid() ?? true) &&
         (Border?.IsValid() ?? true) && (RaffleButtonBorder?.IsValid() ?? true) &&
         (Align is null or "left" or "center" or "right") &&
         (ClockHourFormat is null or 12 or 24);

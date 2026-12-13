@@ -221,6 +221,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
                 BackgroundColor = patch.BackgroundColor ?? current.BackgroundColor,
+                Padding = patch.Padding ?? current.Padding,
                 Border = patch.Border ?? current.Border,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
@@ -233,6 +234,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                     X = patch.RaffleButtonX ?? button.X, Y = patch.RaffleButtonY ?? button.Y,
                     Width = patch.RaffleButtonWidth ?? button.Width, Height = patch.RaffleButtonHeight ?? button.Height,
                     BackgroundColor = patch.RaffleButtonBackgroundColor ?? button.BackgroundColor,
+                    Padding = patch.RaffleButtonPadding ?? button.Padding,
                     Border = patch.RaffleButtonBorder ?? button.Border
                 } : null,
                 // Showing an alarm must retain its deadline; hiding it disarms it immediately.
