@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=collapsible-settings';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=fhd-canvas';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -7,7 +7,7 @@ import { getAlarmState } from '/alarm-state.js?v=20261017';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=element-padding';
+import { createAutoFitter } from '/auto-fit.js?v=fhd-canvas';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-button-label';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
 
@@ -38,12 +38,15 @@ let scriptLoadingId = null;
 let imageBusy = false;
 let displayBusy = false;
 let canvasSaving = false;
+let renderedRatio;
 let orderBusy = false;
 let addBusy = false;
 let settingsBusy = false;
 let highlightBusy = false;
-const canvasWidth = () => state.canvas?.width ?? 1280;
-const canvasHeight = () => state.canvas?.height ?? 720;
+const minWidth = Number($('width').min);
+const minHeight = Number($('height').min);
+const canvasWidth = () => state.canvas.width;
+const canvasHeight = () => state.canvas.height;
 const editSync = createEditSync({
     sendPatch: (id, patch) => requestJson(`/api/elements/${id}`, 'PATCH', patch),
     isConnected: () => connected,
@@ -119,8 +122,8 @@ async function requestResponse(path, options = {}) {
 }
 
 function clampLayout(layout) {
-    layout.width = Math.max(80, Math.min(canvasWidth(), layout.width));
-    layout.height = Math.max(48, Math.min(canvasHeight(), layout.height));
+    layout.width = Math.max(minWidth, Math.min(canvasWidth(), layout.width));
+    layout.height = Math.max(minHeight, Math.min(canvasHeight(), layout.height));
     layout.x = Math.max(0, Math.min(canvasWidth() - layout.width, layout.x));
     layout.y = Math.max(0, Math.min(canvasHeight() - layout.height, layout.y));
     return layout;
@@ -157,7 +160,7 @@ function displayActionBusy(id) {
 }
 
 function canvasActionBusy() {
-    return !connected || settingsBusy || canvasSaving || !!gesture;
+    return !connected || !state.canvas || settingsBusy || canvasSaving || !!gesture;
 }
 
 async function flushEdits() {
@@ -283,7 +286,7 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.color = element.color;
     node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
     applyBorder(node, element.border);
-    if (element.kind === 'alarm') applyPadding(node, element, 18, 0, 4);
+    if (element.kind === 'alarm') applyPadding(node, element, 27, 0, 6);
     else applyPadding(node, element);
     node.style.textAlign = element.align;
     const selected = editable && element.id === selectedId;
@@ -293,9 +296,9 @@ function renderElement(node, element, editable, limits, layer) {
         const box = node.querySelector('.raffle-button-box');
         const button = element.raffleButton;
         applyBorder(box, button.border);
-        const inner = applyPadding(box.querySelector('.raffle-button'), button, 4, 4, 1);
+        const inner = applyPadding(box.querySelector('.raffle-button'), button, 6, 6, 2);
         // 従来のボタン文字サイズ計算では、標準の余白と枠を含める。
-        const fontSize = Math.max(12, Math.min((inner.width + 10) / 5.5, (inner.height + 10) * .46, 120));
+        const fontSize = Math.max(18, Math.min((inner.width + 16) / 5.5, (inner.height + 16) * .46, 180));
         box.style.left = `${button.x - element.x}px`;
         box.style.top = `${button.y - element.y}px`;
         box.style.width = `${button.width}px`;
@@ -827,8 +830,8 @@ function moveGesture(event) {
     const { element, id, resize } = gesture;
     const clamp = (value, min, max) => Math.round(Math.max(min, Math.min(max, value)));
     const patch = resize ? {
-        width: clamp(element.width + dx, 80, canvasWidth() - element.x),
-        height: clamp(element.height + dy, 48, canvasHeight() - element.y)
+        width: clamp(element.width + dx, minWidth, canvasWidth() - element.x),
+        height: clamp(element.height + dy, minHeight, canvasHeight() - element.y)
     } : {
         x: clamp(element.x + dx, 0, canvasWidth() - element.width),
         y: clamp(element.y + dy, 0, canvasHeight() - element.height)
@@ -871,6 +874,7 @@ function fitStage(hostId, viewportId, stageId, output = false) {
 }
 
 function resizeStage() {
+    if (!state.canvas) return;
     fitStage('stage-host', 'stage-viewport', 'stage');
     if (!viewer) fitStage('program-host', 'program-viewport', 'program-stage', true);
 }
@@ -1034,9 +1038,17 @@ async function uploadSettings(file) {
 }
 
 function renderCanvasControls() {
-    $('aspect-ratio').value = state.canvas?.aspectRatio ?? '16:9';
+    const ratio = state.canvas?.aspectRatio ?? '16:9';
+    // 他の設定が同期されても未適用の入力は保持する。
+    if (ratio !== renderedRatio) {
+        renderedRatio = ratio;
+        const preset = ratio === '16:9' || ratio === '4:3';
+        $('aspect-ratio').value = preset ? ratio : 'custom';
+        $('custom-ratio').hidden = preset;
+        [$('ratio-x').value, $('ratio-y').value] = ratio.split(':');
+    }
     $('background-color').value = state.canvas?.backgroundColor ?? '#000000';
-    for (const id of ['aspect-ratio', 'background-color'])
+    for (const id of ['aspect-ratio', 'background-color', 'ratio-x', 'ratio-y', 'apply-ratio'])
         $(id).disabled = canvasActionBusy();
 }
 
@@ -1149,7 +1161,31 @@ if (!viewer) {
     $('highlight-screen').addEventListener('click', highlightScreen);
     $('download-settings').addEventListener('click', downloadSettings);
     bindFilePicker($('upload-settings'), $('settings-file'), uploadSettings, { canOpen: () => !settingsActionBusy() });
-    $('aspect-ratio').addEventListener('change', () => updateCanvas({ aspectRatio: $('aspect-ratio').value }));
+    $('aspect-ratio').addEventListener('change', () => {
+        const ratio = $('aspect-ratio').value;
+        if (ratio === 'custom') {
+            $('custom-ratio').hidden = false;
+            $('ratio-x').focus();
+        } else {
+            renderedRatio = undefined;
+            if (ratio === state.canvas.aspectRatio) renderCanvasControls();
+            else updateCanvas({ aspectRatio: ratio });
+        }
+    });
+    $('custom-ratio').addEventListener('submit', event => {
+        event.preventDefault();
+        const x = $('ratio-x').valueAsNumber, y = $('ratio-y').valueAsNumber;
+        const longEdge = Math.max(canvasWidth(), canvasHeight());
+        if (!$('custom-ratio').checkValidity() || longEdge * x < minWidth * y || longEdge * y < minHeight * x) {
+            notify(t('canvas.invalidRatio'));
+            return;
+        }
+        const aspectRatio = `${x}:${y}`;
+        if (aspectRatio === state.canvas.aspectRatio) {
+            renderedRatio = undefined;
+            renderCanvasControls();
+        } else updateCanvas({ aspectRatio });
+    });
     $('background-color').addEventListener('change', () => updateCanvas({ backgroundColor: $('background-color').value }));
     $('toggle-visibility').addEventListener('click', toggleElementVisibility);
     $('schedule-display').addEventListener('click', () => scheduleDisplay());
@@ -1246,7 +1282,11 @@ $('open-settings').addEventListener('click', () => {
     $('settings-notice-slot').append($('notice'));
     settingsDialog.showModal();
 });
-settingsDialog.addEventListener('close', () => document.querySelector('.mode-bar').after($('notice')));
+settingsDialog.addEventListener('close', () => {
+    document.querySelector('.mode-bar').after($('notice'));
+    renderedRatio = undefined;
+    if (!viewer) renderCanvasControls();
+});
 settingsDialog.addEventListener('pointerdown', event => {
     if (event.target !== settingsDialog) return;
     const bounds = settingsDialog.getBoundingClientRect();

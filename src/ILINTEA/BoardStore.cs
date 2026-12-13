@@ -145,7 +145,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             canvas = backup.Canvas;
             highlight = null;
             elements.Clear();
-            elements.AddRange(restored.Select(item => item.Original with { Id = item.Id }));
+            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id })));
             images.Clear();
             raffles.Clear();
             foreach (var image in restoredImages) images.Add(image.Key, image.Value);
@@ -184,16 +184,16 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             if (elements.Count >= MaxElements) return null;
             var element = (kind switch
             {
-                "clock" => new Element(Guid.NewGuid(), kind, 880, 24, 368, 88, Align: "right"),
-                "image" => new Element(Guid.NewGuid(), kind, 80, 440, 240, 180),
-                "script" => new Element(Guid.NewGuid(), kind, 80, 140, 1120, 420, text ?? "", 48, Playback: new()),
-                "alarm" => new Element(Guid.NewGuid(), kind, 80, 520, 960, 160,
-                    text ?? "", 40, CountdownText: countdownText ?? ""),
-                "raffle" => new Element(Guid.NewGuid(), kind, 80, 120, 900, 360, Align: "center",
+                "clock" => new Element(Guid.NewGuid(), kind, 1320, 36, 552, 132, Align: "right"),
+                "image" => new Element(Guid.NewGuid(), kind, 120, 660, 360, 270),
+                "script" => new Element(Guid.NewGuid(), kind, 120, 210, 1680, 630, text ?? "", 72, Playback: new()),
+                "alarm" => new Element(Guid.NewGuid(), kind, 120, 780, 1440, 240,
+                    text ?? "", 60, CountdownText: countdownText ?? ""),
+                "raffle" => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 540, Align: "center",
                     RaffleButton: RaffleButtonLayout.Default),
-                _ => new Element(Guid.NewGuid(), kind, 80, 120, 900, 180, "", 56)
+                _ => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 270, "", 84)
             }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
-            element = ScaleElement(element, canvas.Width / 1280, canvas.Height / 720);
+            element = ScaleElement(element, canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight);
             elements.Insert(0, element);
             if (image is not null) images.Add(element.Id, image);
             Publish();
@@ -370,11 +370,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
     {
         lock (gate)
         {
-            var updated = canvas with
-            {
-                AspectRatio = patch.AspectRatio ?? canvas.AspectRatio,
-                BackgroundColor = patch.BackgroundColor ?? canvas.BackgroundColor
-            };
+            var updated = new CanvasSettings(patch.AspectRatio ?? canvas.AspectRatio,
+                patch.BackgroundColor ?? canvas.BackgroundColor);
             if (updated == canvas) return canvas;
             var scaleX = updated.Width / canvas.Width;
             var scaleY = updated.Height / canvas.Height;
@@ -397,13 +394,10 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
 
     private Element ClampElementBounds(Element element)
     {
-        var width = Math.Clamp(element.Width, 80, canvas.Width);
-        var height = Math.Clamp(element.Height, 48, canvas.Height);
+        var bounds = canvas.ClampBounds(element.X, element.Y, element.Width, element.Height);
         return element with
         {
-            X = Math.Clamp(element.X, 0, canvas.Width - width),
-            Y = Math.Clamp(element.Y, 0, canvas.Height - height),
-            Width = width, Height = height,
+            X = bounds.X, Y = bounds.Y, Width = bounds.Width, Height = bounds.Height,
             RaffleButton = element.RaffleButton?.Clamp(canvas)
         };
     }

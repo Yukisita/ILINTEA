@@ -136,6 +136,9 @@ main { padding: 24px 16px; margin: auto; }
 .toolbar { justify-content: space-between; padding: 4px 8px; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .toolbar .button-group { flex-wrap: wrap; }
 .canvas-settings { display: grid; grid-template-columns: minmax(0, 1fr) 80px; gap: 12px; }
+#custom-ratio { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 80px; align-items: end; gap: 8px; }
+#custom-ratio label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#custom-ratio > span { line-height: var(--control-height); }
 .canvas-settings label { white-space: nowrap; }
 .canvas-settings input[type="color"] { width: 100%; }
 .muted { color: var(--muted); font-size: 13px; }
@@ -157,7 +160,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 @keyframes screen-highlight-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .12; } }
 @media (prefers-reduced-motion: reduce) { .screen-highlight, .settings-drawer[open] { animation: none; } }
 .stage-viewport { position: relative; flex: none; overflow: hidden; background: #000; box-shadow: 0 2px 8px #0002; }
-.stage { position: absolute; width: 1280px; height: 720px; left: 0; top: 0; background: #000; transform-origin: top left; overflow: hidden; color: #fff; }
+.stage { position: absolute; left: 0; top: 0; background: #000; transform-origin: top left; overflow: hidden; color: #fff; }
 .element { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
 .element:not(.element-raffle), .element-raffle.raffle-result-visible {
   background-color: var(--element-background-color, transparent);
@@ -197,7 +200,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .schedule-status button { flex: none; }
 .delete-actions { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; text-align: right; }
 .element-clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.element-alarm { padding: 0 18px; border: 4px solid transparent; --border-inset: -4px; border-radius: 8px; box-shadow: 0 4px 16px #0006; }
+.element-alarm { padding: 0 27px; border: 6px solid transparent; --border-inset: -6px; border-radius: 12px; box-shadow: 0 6px 24px #0006; }
 .element-alarm .element-content { display: flex; flex-direction: column; justify-content: space-evenly; }
 .alarm-remaining { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; }
 .alarm-message { overflow: hidden; }
@@ -209,7 +212,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .element img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 body:not(.viewer) #stage .element { cursor: move; touch-action: none; user-select: none; }
 body:not(.viewer) #stage .element.off-air { outline: 2px dashed #ffc107; }
-body:not(.viewer) #stage .element.off-air::after { content: attr(data-preview-state); position: absolute; bottom: 100%; left: 0; padding: 3px 8px; background: #ffc107; color: #212529; font: 22px/1.4 system-ui, sans-serif; pointer-events: none; }
+body:not(.viewer) #stage .element.off-air::after { content: attr(data-preview-state); position: absolute; bottom: 100%; left: 0; padding: 3px 8px; background: #ffc107; color: #212529; font: 33px/1.4 system-ui, sans-serif; pointer-events: none; }
 body:not(.viewer) #stage .element:hover:not(:has(.raffle-button-box:hover)) { outline: 2px dashed var(--accent); }
 body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 #program-stage { pointer-events: none; user-select: none; }
@@ -260,17 +263,17 @@ body:not(.viewer) #stage .raffle-button-box:hover { outline: 2px dashed var(--ac
 body:not(.viewer) #stage .raffle-button-box.raffle-button-selected { outline: 3px solid var(--accent); }
 body:not(.viewer) .raffle-button { pointer-events: none; }
 .element-raffle .raffle-button {
-  --button-background: var(--raffle-button-background, transparent); --button-color: inherit; --button-border: transparent; --border-inset: -1px;
+  --button-background: var(--raffle-button-background, transparent); --button-color: inherit; --button-border: transparent; --border-inset: -2px; border-width: 2px;
   --button-hover: var(--button-background); --button-hover-color: inherit;
   position: absolute; inset: 0;
-  width: 100%; height: 100%; min-height: 0; padding: 4px;
+  width: 100%; height: 100%; min-height: 0; padding: 6px;
   font-size: var(--raffle-button-font-size); line-height: 1.15; white-space: normal; overflow-wrap: anywhere;
 }
 .raffle-button-label { min-width: 0; max-height: 100%; overflow: hidden; }
 .element-raffle .raffle-button:hover:not(:disabled) { text-decoration: underline; }
 .element-raffle .raffle-button:disabled { background: var(--button-background); color: inherit; border-color: transparent; }
 .viewer .element-raffle .raffle-button:disabled { opacity: .6; }
-.resize-handle { z-index: 3; --button-hover: var(--accent-hover); position: absolute; width: 24px; height: 24px; min-height: 0; right: -3px; bottom: -3px; border: 3px solid #fff; background: var(--accent); cursor: nwse-resize; padding: 0; border-radius: 0; touch-action: none; }
+.resize-handle { z-index: 3; --button-hover: var(--accent-hover); position: absolute; width: 36px; height: 36px; min-height: 0; right: -4px; bottom: -4px; border: 4px solid #fff; background: var(--accent); cursor: nwse-resize; padding: 0; border-radius: 0; touch-action: none; }
 .properties, .elements-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px #00000013; }
 h2 { margin: 0; font-size: 16px; font-weight: 500; }
 .properties > h2, .panel-heading { flex: none; display: flex; align-items: center; padding: 5px 10px; border-bottom: 1px solid transparent; }

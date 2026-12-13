@@ -39,13 +39,16 @@ public static class BoardArchive
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    // 既存の設定ファイルで許可されていた最小寸法も受け付ける。
+    private static bool FitsCanvas(double x, double y, double width, double height, CanvasSettings canvas) =>
+        width >= 80 && height >= 48 && x >= 0 && y >= 0 && x <= canvas.Width - width && y <= canvas.Height - height;
+
     private static RaffleButtonLayout? ReadRaffleButton(SavedElement element, CanvasSettings canvas)
     {
         if (element.RaffleButton is not { } button)
             return element.Kind == "raffle"
-                ? RaffleButtonLayout.Default.Scale(canvas.Width / 1280, canvas.Height / 720).Clamp(canvas) : null;
-        if (element.Kind != "raffle" || !double.IsFinite(button.X) || !double.IsFinite(button.Y) ||
-            !double.IsFinite(button.Width) || !double.IsFinite(button.Height) || button.Clamp(canvas) != button ||
+                ? RaffleButtonLayout.Default.Scale(canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight) : null;
+        if (element.Kind != "raffle" || !FitsCanvas(button.X, button.Y, button.Width, button.Height, canvas) ||
             button.Padding is null || !button.Padding.IsValid() ||
             button.Border is null || !button.Border.IsValid() ||
             button.BackgroundColor is null || !PatchValidation.IsBackgroundColorValid(button.BackgroundColor))
@@ -61,7 +64,7 @@ public static class BoardArchive
             backup.Elements.Select(element => new SavedElement(element.Id, element.Kind,
                 element.X, element.Y, element.Width, element.Height, element.Kind == "script" ? null : element.Text, element.FontSize,
                 element.Color, element.Align, element.Visible,
-                element.CountdownText, element.Playback?.Speed ?? 30,
+                element.CountdownText, element.Playback?.Speed ?? 45,
                 element.ClockHourFormat, element.ClockShowSeconds,
                 element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
                 element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border, element.Padding)).ToArray());
@@ -244,10 +247,8 @@ public static class BoardArchive
                     saved.FontSize, saved.Color, saved.Align, saved.Visible, saved.CountdownText,
                     saved.ClockHourFormat, saved.ClockShowSeconds, BackgroundColor: saved.BackgroundColor,
                     Border: saved.Border, Padding: saved.Padding).IsValid()
-                || saved.Width < 80 || saved.Height < 48 || saved.X < 0 || saved.Y < 0
-                || saved.Width > canvas.Width || saved.Height > canvas.Height
-                || saved.X > canvas.Width - saved.Width || saved.Y > canvas.Height - saved.Height
-                || !double.IsFinite(saved.ScriptSpeed) || saved.ScriptSpeed is < 5 or > 200)
+                || !FitsCanvas(saved.X, saved.Y, saved.Width, saved.Height, canvas)
+                || !double.IsFinite(saved.ScriptSpeed) || saved.ScriptSpeed is < 5 or > 300)
                 throw new BoardArchiveException("errors.settingsFileFormat");
             var text = saved.ScriptFile is not null
                 ? await ReadScriptAsync(archive, saved.ScriptFile, cancellationToken) : saved.Text!;

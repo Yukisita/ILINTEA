@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=collapsible-settings">
-  <script type="module" src="/app.js?v=collapsible-settings"></script>
+  <link rel="stylesheet" href="/app.css?v=fhd-canvas">
+  <script type="module" src="/app.js?v=fhd-canvas"></script>
 </head>
 <body>
   <header class="navbar">
@@ -117,7 +117,7 @@
             </div>
             <div id="script-fields" hidden>
               <label for="script-speed"><span data-i18n="script.speed"></span> <output id="script-speed-value"></output></label>
-              <input id="script-speed" type="range" min="5" max="200" step="5" value="30">
+              <input id="script-speed" type="range" min="5" max="300" step="5" value="45">
               <div class="button-group script-controls"><button id="script-play" type="button" data-i18n="script.play"></button><button id="script-pause" type="button" data-i18n="script.pause"></button><button id="script-reset" type="button" data-i18n="script.reset"></button></div>
               <p id="script-status" class="muted" role="status"></p>
             </div>
@@ -125,7 +125,7 @@
               <summary data-i18n="properties.typography"></summary>
               <div class="type-grid">
                 <label id="auto-fit-field" class="auto-fit-field" for="auto-fit"><input id="auto-fit" type="checkbox"><span data-i18n="properties.autoFit"></span></label>
-                <div class="field-row"><label for="font-size" data-i18n="properties.fontSize"></label><input id="font-size" type="number" min="12" max="160"></div>
+                <div class="field-row"><label for="font-size" data-i18n="properties.fontSize"></label><input id="font-size" type="number" min="12" max="240"></div>
                 <div class="field-row"><label for="color" data-i18n="properties.color"></label><input id="color" type="color"></div>
                 <div class="field-row"><label for="align" data-i18n="properties.align"></label><select id="align"><option value="left" data-i18n="properties.alignLeft"></option><option value="center" data-i18n="properties.alignCenter"></option><option value="right" data-i18n="properties.alignRight"></option></select></div>
               </div>
@@ -135,7 +135,7 @@
               <summary data-i18n="layout.title"></summary>
               <div class="position-grid">
                 <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
-                <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
+                <label><span data-i18n="position.width"></span><input id="width" type="number" min="120"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="72"></label>
               </div>
               <div class="position-grid padding-grid">
                 <label><span data-i18n="padding.top"></span><input id="element-padding-top" type="number" min="0" max="2147483647" required></label>
@@ -179,7 +179,7 @@
                 <summary data-i18n="layout.title"></summary>
                 <div class="position-grid">
                   <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
-                  <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="80"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="48"></label>
+                  <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="120"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="72"></label>
                 </div>
                 <div class="position-grid padding-grid">
                   <label><span data-i18n="padding.top"></span><input id="raffle-button-padding-top" type="number" min="0" max="2147483647" required></label>
@@ -254,8 +254,14 @@
       <section class="settings-section editor-only" aria-labelledby="canvas-settings-title">
         <h3 id="canvas-settings-title" data-i18n="settings.canvas"></h3>
         <div class="canvas-settings">
-          <div class="settings-field"><label for="aspect-ratio" data-i18n="canvas.ratio"></label><select id="aspect-ratio" disabled><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="3:4" data-i18n="canvas.ratioPortrait34"></option><option value="9:16" data-i18n="canvas.ratioPortrait916"></option></select></div>
+          <div class="settings-field"><label for="aspect-ratio" data-i18n="canvas.ratio"></label><select id="aspect-ratio" disabled><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="custom" data-i18n="canvas.custom"></option></select></div>
           <div class="settings-field"><label for="background-color" data-i18n="canvas.background"></label><input id="background-color" type="color" value="#000000" disabled></div>
+          <form id="custom-ratio" hidden novalidate>
+            <label><span data-i18n="canvas.horizontal"></span><input id="ratio-x" type="number" min="1" max="9999" required></label>
+            <span aria-hidden="true">:</span>
+            <label><span data-i18n="canvas.vertical"></span><input id="ratio-y" type="number" min="1" max="9999" required></label>
+            <button id="apply-ratio" type="submit" data-i18n="canvas.apply"></button>
+          </form>
         </div>
       </section>
       <section class="settings-section editor-only" aria-labelledby="settings-files-title">

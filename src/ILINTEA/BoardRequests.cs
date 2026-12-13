@@ -5,7 +5,7 @@ namespace ILINTEA;
 public record ScriptControl(string Action, double? Speed)
 {
     public bool IsValid() => Action is "play" or "pause" or "reset" ||
-        (Action == "speed" && Speed is >= 5 and <= 200);
+        (Action == "speed" && Speed is >= 5 and <= 300);
 }
 
 public record ScheduleDisplay(int DelaySeconds, DateTimeOffset? AlarmAt = null);
@@ -15,7 +15,7 @@ public record MoveElement(int Offset);
 
 public record CanvasPatch(string? AspectRatio, string? BackgroundColor)
 {
-    public bool IsValid() => (AspectRatio is null or "16:9" or "4:3" or "1:1" or "3:4" or "9:16") &&
+    public bool IsValid() => (AspectRatio is null || CanvasSettings.GetSize(AspectRatio) is not null) &&
         PatchValidation.IsColorValid(BackgroundColor);
 }
 
@@ -32,7 +32,7 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
             .All(value => value is null || double.IsFinite(value.Value)) &&
         (Text is null || UploadLimits.TextFits(Text)) &&
         (CountdownText is null || UploadLimits.TextFits(CountdownText)) &&
-        (FontSize is null or >= 12 and <= 160) &&
+        (FontSize is null or >= 12 and <= 240) &&
         PatchValidation.IsColorValid(Color) &&
         PatchValidation.IsBackgroundColorValid(BackgroundColor) &&
         PatchValidation.IsBackgroundColorValid(RaffleButtonBackgroundColor) &&
