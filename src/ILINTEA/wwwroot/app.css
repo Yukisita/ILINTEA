@@ -278,6 +278,12 @@ h2 { margin: 0; font-size: 16px; font-weight: 500; }
 .properties > h2 { background: var(--accent); color: #fff; }
 .properties fieldset { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
 .property-editor { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px; }
+.property-editor details { border-top: 1px solid var(--border); }
+.property-editor details[open] { padding-bottom: 6px; }
+.property-editor summary { cursor: pointer; padding: 5px 4px; font-size: var(--control-font-size); font-weight: 600; user-select: none; }
+.property-editor summary:hover { background: var(--surface-muted); }
+.property-editor summary::marker { color: var(--muted); }
+.property-editor h3 { background: var(--accent-soft); padding: 5px 4px; margin: 4px 0 0; border: 0; }
 .file-controls { margin-bottom: 6px; }
 .file-controls button { width: 100%; }
 label { font-size: var(--control-font-size); display: block; }
@@ -287,7 +293,7 @@ input:not([type="range"]), select { height: var(--control-height); font-size: va
 input:disabled, select:disabled, textarea:disabled { background: #e9ecef; color: var(--muted); opacity: 1; }
 textarea { resize: vertical; margin: 4px 0 8px; font-size: var(--control-font-size); line-height: 1.5; }
 .field-row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; margin-bottom: 6px; }
-.appearance-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 68px; gap: 6px; margin-top: 6px; }
+.appearance-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 68px; gap: 6px; }
 .appearance-grid .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; }
 .appearance-controls { display: flex; gap: 4px; --control-padding: 3px; }
 .appearance-controls input[type="color"] { flex: 0 0 36px; }
@@ -353,7 +359,7 @@ body:not(.viewer) .notice { position: fixed; z-index: 200; top: 42px; left: 50%;
   #script-speed { margin: 4px 0; }
   .script-controls { margin-top: 4px; }
   #script-status { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
-  #type-fields { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); gap: 6px 8px; }
+  .type-grid { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); gap: 6px 8px; }
   .auto-fit-field { margin: 0; }
   .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; }
   .properties h3 { font-weight: 600; }
