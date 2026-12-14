@@ -12,14 +12,12 @@ public sealed partial class BoardStore
     private SceneProgress scenes = new(0, [new(Guid.NewGuid(), "", [])]);
     private long sceneGeneration;
     private ITimer? sceneTimer;
-    private (Guid SceneId, HashSet<Guid> Elements)? visibleBeforeBackground;
     private (long Version, string Mode, int Seconds, long Deadline, long Remaining)? pausedAdvance;
     private Scene CurrentScene => scenes.Items[scenes.Current];
 
     private void ResetScenes()
     {
         CancelSceneTimer();
-        visibleBeforeBackground = null;
         scenes = new(scenes.Version + 1, [new(Guid.NewGuid(), "", elements.Select(e => e.Id).ToArray())]);
     }
 
@@ -77,10 +75,10 @@ public sealed partial class BoardStore
                     MoveToScene(index);
                     break;
                 case "background" when index == scenes.Current && !scenes.BackgroundOnly:
-                    EnterScene(scenes.Items.Length, rememberVisible: true);
+                    EnterScene(scenes.Items.Length);
                     break;
                 case "foreground" when index == scenes.Current && scenes.BackgroundOnly:
-                    EnterScene(index, restoreVisible: true);
+                    EnterScene(index);
                     break;
                 case "next" when index == scenes.Current && (!scenes.BackgroundOnly || index + 1 < scenes.Items.Length):
                     MoveToScene(index + 1);
@@ -154,13 +152,19 @@ public sealed partial class BoardStore
         return true;
     }
 
+    private static bool EntryVisibility(Element element, DateTimeOffset now) =>
+        element.Kind != "alarm" && (element.DisplaySchedule is { } schedule
+            ? element.Visible && schedule.At <= now : element.ShowOnEntry);
+
     private Scene CopyScene(Scene source)
     {
+        var now = clock.GetUtcNow();
         var copies = elements.Where(e => source.Elements.Contains(e.Id)).Select(e =>
         {
             var id = Guid.NewGuid();
             if (images.TryGetValue(e.Id, out var image)) images.Add(id, image);
-            return e with { Id = id, Visible = false, DisplaySchedule = null, AlarmSchedule = null,
+            return e with { Id = id, Visible = false, ShowOnEntry = EntryVisibility(e, now),
+                DisplaySchedule = null, AlarmSchedule = null,
                 Playback = e.Playback is null ? null : new(Speed: e.Playback.Speed), Raffle = null };
         }).ToArray();
         elements.AddRange(copies);
@@ -176,33 +180,26 @@ public sealed partial class BoardStore
             EnterScene(index);
     }
 
-    private void EnterScene(int index, bool rememberVisible = false, bool restoreVisible = false)
+    private void EnterScene(int index)
     {
         var now = clock.GetUtcNow();
         // 背景表示中は、戻り先として直前のシーンを保持する。
         var backgroundOnly = index == scenes.Items.Length;
         var target = backgroundOnly ? null : scenes.Items[index];
         var fade = CurrentScene.FadeMs;
-        // 手動で背景に切り替えた場合は、復帰時に非表示・予約中の要素を出さない。
-        var restore = restoreVisible && visibleBeforeBackground is { } saved && saved.SceneId == target?.Id
-            ? saved.Elements : null;
-        visibleBeforeBackground = rememberVisible ? (CurrentScene.Id, new HashSet<Guid>()) : null;
         List<Guid> fading = [];
         for (int i = 0; i < elements.Count; i++)
         {
             var element = elements[i];
-            var show = target is not null && target.Elements.Contains(element.Id) && element.Kind != "alarm"
-                && (restore is null || restore.Contains(element.Id));
+            var showOnEntry = EntryVisibility(element, now);
+            var show = showOnEntry && target is not null && target.Elements.Contains(element.Id);
             var waiting = element.DisplaySchedule?.At > now;
-            if (!show && element.Visible && !waiting)
-            {
-                visibleBeforeBackground?.Elements.Add(element.Id);
-                if (fade > 0) fading.Add(element.Id);
-            }
+            if (fade > 0 && !show && element.Visible && !waiting) fading.Add(element.Id);
             var playback = element.Playback;
             if (!show && playback?.StartedAt is not null)
                 playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
-            elements[i] = element with { Visible = show, DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
+            elements[i] = element with { Visible = show, ShowOnEntry = showOnEntry,
+                DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
         }
         scenes = scenes with { Current = backgroundOnly ? scenes.Current : index,
             BackgroundOnly = backgroundOnly, Fading = fading.ToArray(),

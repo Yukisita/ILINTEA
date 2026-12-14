@@ -34,7 +34,7 @@
   "scene.previous": "◀ Previous",
   "scene.elementsTitle": "Elements: {name}",
   "scene.count": "{n} items",
-  "scene.future": "Shown on scene change",
+  "scene.future": "Visibility on scene change",
   "scene.alarm": "Set when live",
   "scene.total": "All scenes {n} / 20",
   "scene.routeChanged": "Transition settings closed because the scene order changed.",

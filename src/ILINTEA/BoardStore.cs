@@ -145,7 +145,7 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
             canvas = backup.Canvas;
             highlight = null;
             elements.Clear();
-            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id })));
+            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id, ShowOnEntry = item.Original.Visible })));
             ResetScenes();
             images.Clear();
             raffles.Clear();
@@ -194,7 +194,8 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
                 "raffle" => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 540, Align: "center",
                     RaffleButton: RaffleButtonLayout.Default),
                 _ => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 270, "", 84)
-            }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
+            }) with { Visible = false, ShowOnEntry = kind != "alarm" && (scenes.BackgroundOnly || owner.Id != CurrentScene.Id),
+                AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
             element = ScaleElement(element, canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight);
             elements.Insert(0, element);
             SetMembers(owner, [element.Id, .. owner.Elements]);
@@ -209,6 +210,10 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         {
             var now = clock.GetUtcNow();
             var playback = current.Playback;
+            // 進行中に表示先が変わっても、準備用の操作では本番表示を変更しない。
+            var live = !scenes.BackgroundOnly && CurrentScene.Elements.Contains(id);
+            if (patch.ShowOnEntry is not null && (live || current.Kind == "alarm")) return null;
+            if (patch.Visible is not null && !live) return null;
             if (patch.Visible is not null && current.DisplaySchedule?.At > now && playback?.StartedAt is not null)
                 playback = playback with { Offset = playback.PositionAt(now), StartedAt = patch.Visible.Value ? now : null };
             if (patch.Text is not null && patch.Text != current.Text && playback is not null)
@@ -228,6 +233,7 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
                 Border = patch.Border ?? current.Border,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
+                ShowOnEntry = patch.ShowOnEntry ?? patch.Visible ?? current.ShowOnEntry,
                 CountdownText = patch.CountdownText ?? current.CountdownText,
                 ClockHourFormat = patch.ClockHourFormat ?? current.ClockHourFormat,
                 ClockShowSeconds = patch.ClockShowSeconds ?? current.ClockShowSeconds,
@@ -321,7 +327,7 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
             // Reserve display and the alarm deadline together, without briefly putting the alarm on air.
             return element with
             {
-                Visible = true, DisplaySchedule = schedule, Playback = playback,
+                Visible = true, ShowOnEntry = false, DisplaySchedule = schedule, Playback = playback,
                 AlarmSchedule = element.Kind == "alarm"
                     ? new(Guid.NewGuid(), alarmAt!.Value.ToUniversalTime(), now) : element.AlarmSchedule
             };
@@ -334,7 +340,7 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
             if (element.DisplaySchedule?.Id != scheduleId || element.DisplaySchedule.At <= now) return null;
             var playback = element.Playback;
             if (playback is not null) playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
-            return element with { Visible = false, DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
+            return element with { Visible = false, ShowOnEntry = false, DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
         }) is not null;
 
     public Element? ScheduleAlarm(Guid id, ScheduleAlarm request) =>

@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-toggle-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=scene-visibility-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -287,7 +287,7 @@ function renderElement(node, element, editable, limits, layer) {
     const visible = elementIsVisible(element);
     const preview = editable ? scenes.includes(element) : null;
     node.hidden = editable ? preview === false : !visible;
-    node.classList.toggle('off-air', editable && scenes.isLive() && !visible);
+    node.classList.toggle('off-air', editable && !previewVisible(element));
     node.dataset.previewState = displayIsWaiting(element) ? t('state.scheduled') : t('state.hidden');
     node.style.left = `${element.x}px`;
     node.style.top = `${element.y}px`;
@@ -408,7 +408,7 @@ function renderList() {
             ? t('elements.rowWithText', { kind: t(kinds[element.kind]), text: element.text.split('\n')[0] || t('elements.emptyText') }) : t(kinds[element.kind]);
         const visibility = document.createElement('small');
         const alarmPhase = element.kind === 'alarm' ? getAlarmState(element, Date.now() + serverOffset).phase : null;
-        visibility.textContent = !scenes.isLive() ? t(element.kind === 'alarm' ? 'scene.alarm' : 'scene.preview')
+        visibility.textContent = !scenes.isLive() ? t(element.kind === 'alarm' ? 'scene.alarm' : element.showOnEntry ? 'state.visible' : 'state.hidden')
             : t(alarmPhase === 'counting' ? 'state.countdown' : alarmPhase === 'finished' ? 'state.finished'
             : displayIsWaiting(element) ? 'state.scheduled' : elementIsVisible(element) ? 'state.visible' : 'state.hidden');
         button.append(label, visibility);
@@ -649,7 +649,7 @@ function updateScheduledVisibility() {
             if (!viewer && programNodes.has(element.id)) renderAlarmElement(programNodes.get(element.id), original, false);
         }
         const preview = scenes?.includes(element);
-        const offAir = !viewer && scenes.isLive() && !elementIsVisible(element);
+        const offAir = !viewer && !previewVisible(element);
         if (!viewer) {
             node.hidden = preview === false;
             if (node.classList.contains('off-air') !== offAir) changed = true;
@@ -668,13 +668,19 @@ function updateScheduledVisibility() {
     if (changed && !viewer) { renderList(); renderProperties(); }
 }
 
+function previewVisible(element) {
+    return scenes.isLive() ? elementIsVisible(element) : element.showOnEntry;
+}
+
 function renderDisplayControls() {
     const element = selectedElement();
     if (viewer || !element) return;
     const waiting = displayIsWaiting(element);
     const onProgram = elementIsVisible(element);
     const alarm = element.kind === 'alarm';
-    const busy = displayActionBusy(element.id) || !scenes.isLive();
+    const live = scenes.isLive();
+    const shown = previewVisible(element);
+    const busy = displayActionBusy(element.id) || !live;
     $('alarm-settings').hidden = !alarm;
     $('alarm-at').disabled = busy;
     $('schedule-alarm').disabled = busy;
@@ -689,12 +695,12 @@ function renderDisplayControls() {
     }
     $('display-schedule-fields').hidden = onProgram || !scenes.isLive();
     for (const id of ['display-delay', 'display-unit', 'schedule-display']) $(id).disabled = busy || onProgram;
-    $('toggle-visibility').disabled = busy;
-    $('toggle-visibility').setAttribute('aria-pressed', String(onProgram));
+    $('toggle-visibility').disabled = displayActionBusy(element.id) || (!live && alarm);
+    $('toggle-visibility').setAttribute('aria-pressed', String(shown));
     $('cancel-display').disabled = busy;
     $('delete-element').disabled = displayActionBusy(element.id);
     $('cancel-display').hidden = !waiting;
-    const visibilityLabel = !scenes.isLive() ? (alarm ? 'scene.alarm' : 'scene.future')
+    const visibilityLabel = !live ? (alarm ? 'scene.alarm' : 'scene.future')
         : waiting ? 'display.showCancelSchedule' : alarm && !onProgram ? 'alarm.start' : 'display.element';
     $('visibility-label').textContent = t(visibilityLabel);
     $('toggle-visibility').title = t(visibilityLabel === 'display.element'
@@ -702,9 +708,9 @@ function renderDisplayControls() {
     $('schedule-display').textContent = waiting ? t('display.changeSchedule') : t('display.schedule');
     const phase = alarm ? getAlarmState(element, Date.now() + serverOffset).phase : null;
     const status = t(alarm && phase !== 'inactive' ? phase === 'counting' ? 'state.countdown' : 'state.finished'
-        : waiting ? 'state.scheduled' : onProgram ? 'state.visible' : 'state.hidden');
+        : waiting ? 'state.scheduled' : shown ? 'state.visible' : 'state.hidden');
     if ($('display-state').textContent !== status) $('display-state').textContent = status;
-    $('display-state').className = `display-state ${waiting ? 'waiting' : onProgram ? 'visible' : ''}`;
+    $('display-state').className = `display-state ${waiting ? 'waiting' : shown ? 'visible' : ''}`;
     $('display-status').textContent = waiting
         ? t('display.waiting', { seconds: Math.ceil((Date.parse(element.displaySchedule.at) - Date.now() - serverOffset) / 1000) })
         : onProgram ? t('display.hideBeforeSchedule') : t('display.hiddenUntilSchedule');
@@ -713,6 +719,13 @@ function renderDisplayControls() {
 function toggleElementVisibility() {
     const element = selectedElement();
     if (!element || displayActionBusy(element.id)) return;
+    if (!scenes.isLive()) {
+        if (element.kind !== 'alarm') {
+            queuePatch(element.id, { showOnEntry: !element.showOnEntry });
+            void editSync.flush();
+        }
+        return;
+    }
     if (element.kind === 'alarm' && !element.visible) {
         void scheduleAlarm();
         return;

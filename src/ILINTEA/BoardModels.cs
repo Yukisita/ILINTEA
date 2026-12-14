@@ -25,6 +25,7 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent",
     int? RaffleDurationSeconds = null)
 {
+    public bool ShowOnEntry { get; init; }
     public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;

@@ -34,7 +34,7 @@
   "scene.previous": "◀ 前へ",
   "scene.elementsTitle": "要素一覧：{name}",
   "scene.count": "{n} 個",
-  "scene.future": "シーン切替時に表示",
+  "scene.future": "シーン切替時の表示",
   "scene.alarm": "本番で設定",
   "scene.total": "全シーン合計 {n} / 20",
   "scene.routeChanged": "シーン構成が変更されたため、切り替え設定を閉じました。",

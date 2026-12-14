@@ -880,6 +880,32 @@ Run("Removing the next scene cancels its timer and resets only the preceding tra
     Equal("manual", State().Items[1].Mode);
 });
 
+Run("Preview visibility survives copy, navigation and background without changing live output", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var live = board.Add("clock")!.Id;
+    board.Update(live, Patch() with { Visible = true });
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var hidden = board.Add("text", sceneId: second)!.Id;
+    var shown = board.Add("clock", sceneId: second)!.Id;
+    board.Update(hidden, Patch() with { ShowOnEntry = false });
+    Equal(live, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    var copy = board.ControlScenes(new(State().Version, "copy", second))!.Scenes!.Items.Last();
+    board.Update(hidden, Patch() with { ShowOnEntry = true });
+    var jumped = board.ControlScenes(new(State().Version, "jump", copy.Id))!;
+    Equal("clock", jumped.Elements.Single(e => e.Visible).Kind);
+    Equal(null, board.Update(copy.Elements[0], Patch() with { ShowOnEntry = false }));
+    var back = board.ControlScenes(new(State().Version, "previous", copy.Id))!;
+    Equal(2, back.Elements.Count(e => e.Visible));
+    board.ControlScenes(new(State().Version, "background", second));
+    board.Update(shown, Patch() with { ShowOnEntry = false });
+    Equal(false, board.Snapshot().Elements.Any(e => e.Visible));
+    var restored = board.ControlScenes(new(State().Version, "foreground", second))!;
+    Equal(hidden, restored.Elements.Single(e => e.Visible).Id);
+});
+
 Run("Scene copies can be edited and removed without changing the original", () =>
 {
     var board = new BoardStore();
