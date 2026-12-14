@@ -201,6 +201,8 @@
   "state.hidden": "非表示",
   "state.countdown": "カウント中",
   "state.finished": "終了",
+  "display.pending": "反映中…",
+  "display.conflict": "シーンが切り替わるか設定が変更されたため、表示設定を反映できませんでした。Programの表示を確認してください。",
   "display.element": "要素の表示",
   "display.title": "Programへの表示",
   "display.show": "表示する",

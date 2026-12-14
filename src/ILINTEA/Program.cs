@@ -221,10 +221,11 @@ app.MapPost("/api/elements/{id:guid}/playback", (Guid id, ScriptControl control,
     return element is null ? Results.NotFound(I18n.Error("errors.scriptMissing")) : Results.Ok(element);
 });
 
-app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board) =>
+app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board, long? sceneVersion) =>
 {
     if (!patch.IsValid()) return Results.BadRequest(I18n.Error("errors.settings"));
-    var element = board.Update(id, patch);
+    var element = board.Update(id, patch, sceneVersion, out var conflict);
+    if (conflict) return Results.Conflict(I18n.Error("display.conflict"));
     return element is null ? Results.NotFound(I18n.Error("errors.elementMissing")) : Results.Ok(element);
 });
 

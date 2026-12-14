@@ -201,6 +201,8 @@
   "state.hidden": "Hidden",
   "state.countdown": "Counting down",
   "state.finished": "Finished",
+  "display.pending": "Applying…",
+  "display.conflict": "The scene or its settings changed. Visibility was not updated. Check Program before retrying.",
   "display.element": "Element visibility",
   "display.title": "Program visibility",
   "display.show": "Show",

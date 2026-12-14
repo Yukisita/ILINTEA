@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=delete-guard-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=visibility-guard-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -38,6 +38,7 @@ let scriptBusy = false;
 let scriptLoadingId = null;
 let imageBusy = false;
 let displayBusy = false;
+let visibilityPendingId = null;
 let canvasSaving = false;
 let renderedRatio;
 let orderBusy = false;
@@ -336,7 +337,7 @@ function renderElement(node, element, editable, limits, layer) {
 }
 
 function render() {
-    scenes?.render(state, connected && !settingsBusy);
+    scenes?.render(state, connected && !settingsBusy && !visibilityPendingId);
     renderConnectionStatus();
     raffleSettings?.render(selectedElement(), connected, state.elements);
     resizeStage();
@@ -702,7 +703,9 @@ function renderDisplayControls() {
     $('cancel-display').hidden = !waiting;
     const visibilityLabel = !live ? (alarm ? 'scene.alarm' : 'scene.future')
         : waiting ? 'display.showCancelSchedule' : alarm && !onProgram ? 'alarm.start' : 'display.element';
-    $('visibility-label').textContent = t(visibilityLabel);
+    const pending = visibilityPendingId === element.id;
+    $('toggle-visibility').setAttribute('aria-busy', String(pending));
+    $('visibility-label').textContent = t(pending ? 'display.pending' : visibilityLabel);
     $('toggle-visibility').title = t(visibilityLabel === 'display.element'
         ? (onProgram ? 'display.hide' : 'display.show') : visibilityLabel);
     $('schedule-display').textContent = waiting ? t('display.changeSchedule') : t('display.schedule');
@@ -716,22 +719,31 @@ function renderDisplayControls() {
         : onProgram ? t('display.hideBeforeSchedule') : t('display.hiddenUntilSchedule');
 }
 
-function toggleElementVisibility() {
+async function toggleElementVisibility() {
     const element = selectedElement();
     if (!element || displayActionBusy(element.id)) return;
-    if (!scenes.isLive()) {
-        if (element.kind !== 'alarm') {
-            queuePatch(element.id, { showOnEntry: !element.showOnEntry });
-            void editSync.flush();
-        }
-        return;
+    const live = scenes.isLive();
+    if (element.kind === 'alarm' && !live) return;
+    if (element.kind === 'alarm' && !element.visible) return scheduleAlarm();
+
+    const version = state.scenes.version;
+    const patch = live ? { visible: !elementIsVisible(element) } : { showOnEntry: !element.showOnEntry };
+    visibilityPendingId = element.id;
+    displayBusy = true;
+    render();
+    try {
+        if (!await flushEdits()) return;
+        await requestJson(`/api/elements/${element.id}?sceneVersion=${version}`, 'PATCH', patch);
+        await refreshBoard();
+    } catch (error) {
+        notify(error.message);
+        if (error.status === 409 || error.status === 404)
+            await refreshBoard().catch(failure => notify(failure.message));
+    } finally {
+        visibilityPendingId = null;
+        displayBusy = false;
+        render();
     }
-    if (element.kind === 'alarm' && !element.visible) {
-        void scheduleAlarm();
-        return;
-    }
-    queuePatch(element.id, { visible: !elementIsVisible(element) });
-    void editSync.flush();
 }
 
 async function scheduleDisplay(cancel = false) {
@@ -1114,7 +1126,7 @@ function renderConnectionStatus() {
 function setConnection(value) {
     const changed = connected !== value;
     connected = value;
-    scenes?.render(state, connected && !settingsBusy);
+    scenes?.render(state, connected && !settingsBusy && !visibilityPendingId);
     renderConnectionStatus();
     if (changed) {
         raffleSettings?.render(selectedElement(), connected, state.elements);

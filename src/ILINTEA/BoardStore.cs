@@ -205,6 +205,21 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
+    public Element? Update(Guid id, ElementPatch patch, long? sceneVersion, out bool conflict)
+    {
+        lock (gate)
+        {
+            var visibility = patch.Visible is not null || patch.ShowOnEntry is not null;
+            conflict = visibility && sceneVersion is not null && sceneVersion != scenes.Version
+                && elements.Any(e => e.Id == id);
+            if (conflict) return null;
+
+            var result = Update(id, patch);
+            conflict = result is null && visibility && elements.Any(e => e.Id == id);
+            return result;
+        }
+    }
+
     public Element? Update(Guid id, ElementPatch patch) =>
         UpdateElement(id, current =>
         {

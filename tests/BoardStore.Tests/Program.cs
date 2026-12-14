@@ -918,6 +918,36 @@ Run("Removing the next scene cancels its timer and resets only the preceding tra
     Equal("manual", State().Items[1].Mode);
 });
 
+Run("Stale visibility requests conflict without changing output, even after returning to the original scene", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var id = board.Add("text", sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2));
+    var version = State().Version;
+    var off = Patch() with { ShowOnEntry = false };
+    clock.Fire();
+    var revision = board.Snapshot().Revision;
+    Equal(null, board.Update(id, off, version, out var conflict));
+    Equal(true, conflict);
+    Equal(revision, board.Snapshot().Revision);
+    Equal(true, board.Snapshot().Elements.Single().Visible);
+    var liveVersion = State().Version;
+    board.ControlScenes(new(State().Version, "previous", second));
+    Equal(null, board.Update(id, Patch() with { Visible = false }, liveVersion, out conflict));
+    Equal(true, conflict);
+    Equal(null, board.Update(id, off, version, out conflict));
+    Equal(true, conflict);
+    Equal(false, board.Update(id, off, State().Version, out conflict)!.ShowOnEntry);
+    Equal(false, conflict);
+    board.Remove(id);
+    Equal(null, board.Update(id, off, version, out conflict));
+    Equal(false, conflict);
+});
+
 Run("Preview visibility survives copy, navigation and background without changing live output", () =>
 {
     var board = new BoardStore();
