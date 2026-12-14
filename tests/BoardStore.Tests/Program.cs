@@ -604,6 +604,29 @@ Run("Next and previous use the same transition on each boundary", () =>
     Equal(750, Command("previous").FadeMs);
 });
 
+Run("Jump immediately uses the source effect in either direction", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "add", first));
+    var last = State().Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 60, FadeMs: 700));
+    var oldTimer = clock.Fire;
+    board.ControlScenes(new(State().Version, "edit", last, Mode: "time", Seconds: 120, FadeMs: 1500));
+    var forward = board.ControlScenes(new(State().Version, "jump", last))!.Scenes!;
+    Equal(2, forward.Current);
+    Equal(700, forward.FadeMs);
+    Equal(120000L, forward.DueAt);
+    oldTimer();
+    Equal(2, State().Current);
+    var backward = board.ControlScenes(new(State().Version, "jump", first))!.Scenes!;
+    Equal(0, backward.Current);
+    Equal(1500, backward.FadeMs);
+});
+
 Run("Jump skips intermediate scenes and protects the live scene", () =>
 {
     var board = new BoardStore();
@@ -615,6 +638,7 @@ Run("Jump skips intermediate scenes and protects the live scene", () =>
     var id = board.Add("text", sceneId: last)!.Id;
     var jump = new SceneCommand(State().Version, "jump", last);
     Equal(id, board.ControlScenes(jump)!.Elements.Single(e => e.Visible).Id);
+    Equal(0, State().FadeMs);
     Equal(2, State().Current);
     Equal(null, board.ControlScenes(jump));
     Equal(null, board.ControlScenes(new(State().Version, "remove", last)));
@@ -813,7 +837,7 @@ Run("Copies retain outgoing settings, preserve live output and reject a stale tr
     Equal(120, State().Items.Last().Seconds);
     Equal(700, State().Items.Last().FadeMs);
     Equal(deadline, State().DueAt);
-    Equal(0, board.ControlScenes(new(State().Version, "jump", second))!.Scenes!.FadeMs);
+    Equal(700, board.ControlScenes(new(State().Version, "jump", second))!.Scenes!.FadeMs);
     var last = State().Items.Last().Id;
     board.ControlScenes(new(State().Version, "copy", last));
     Equal(4, State().Items.Length);

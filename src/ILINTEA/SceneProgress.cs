@@ -74,7 +74,7 @@ public sealed partial class BoardStore
                         : DateTimeOffset.FromUnixTimeMilliseconds(pause.Deadline));
                     break;
                 case "jump" when index != scenes.Current:
-                    MoveToScene(index, 0);
+                    MoveToScene(index, CurrentScene.FadeMs);
                     break;
                 case "background" when index == scenes.Current && !scenes.BackgroundOnly:
                     EnterScene(scenes.Items.Length, rememberVisible: true);
