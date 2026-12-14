@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=scene-stop-2';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-toggle-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -694,8 +694,11 @@ function renderDisplayControls() {
     $('cancel-display').disabled = busy;
     $('delete-element').disabled = displayActionBusy(element.id);
     $('cancel-display').hidden = !waiting;
-    $('toggle-visibility').textContent = !scenes.isLive() ? t(alarm ? 'scene.alarm' : 'scene.future') : t(onProgram ? 'display.hide'
-        : waiting ? 'display.showCancelSchedule' : alarm ? 'alarm.start' : 'display.show');
+    const visibilityLabel = !scenes.isLive() ? (alarm ? 'scene.alarm' : 'scene.future')
+        : waiting ? 'display.showCancelSchedule' : alarm && !onProgram ? 'alarm.start' : 'display.element';
+    $('visibility-label').textContent = t(visibilityLabel);
+    $('toggle-visibility').title = t(visibilityLabel === 'display.element'
+        ? (onProgram ? 'display.hide' : 'display.show') : visibilityLabel);
     $('schedule-display').textContent = waiting ? t('display.changeSchedule') : t('display.schedule');
     const phase = alarm ? getAlarmState(element, Date.now() + serverOffset).phase : null;
     const status = t(alarm && phase !== 'inactive' ? phase === 'counting' ? 'state.countdown' : 'state.finished'

@@ -201,6 +201,7 @@
   "state.hidden": "Hidden",
   "state.countdown": "Counting down",
   "state.finished": "Finished",
+  "display.element": "Element visibility",
   "display.title": "Program visibility",
   "display.show": "Show",
   "display.hide": "Hide",

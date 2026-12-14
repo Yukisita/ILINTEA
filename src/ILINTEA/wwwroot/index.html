@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=background-navigation-1">
-  <script type="module" src="/app.js?v=background-navigation-1"></script>
+  <link rel="stylesheet" href="/app.css?v=element-toggle-1">
+  <script type="module" src="/app.js?v=element-toggle-1"></script>
 </head>
 <body>
   <header class="navbar">
@@ -52,11 +52,11 @@
             </div>
           </section>
           <div class="program-actions editor-only">
-            <button id="highlight-screen" type="button" disabled aria-pressed="false" data-i18n-title="highlight.description">
+            <button class="toggle-button" id="highlight-screen" type="button" disabled aria-pressed="false" data-i18n-title="highlight.description">
               <span data-i18n="highlight.start"></span>
               <span class="toggle-state" aria-hidden="true"></span>
             </button>
-            <button id="scene-toggle-background" type="button" disabled aria-pressed="false">
+            <button class="toggle-button" id="scene-toggle-background" type="button" disabled aria-pressed="false">
               <span data-i18n="scene.background"></span>
               <span class="toggle-state" aria-hidden="true"></span>
             </button>
@@ -263,7 +263,12 @@
                 <div class="schedule-status"><p id="display-status" class="muted"></p><button id="cancel-display" type="button" hidden data-i18n="display.cancelSchedule"></button></div>
               </div>
             </div>
-            <div class="visibility-actions"><button id="toggle-visibility" type="button" aria-pressed="false" aria-describedby="display-state" data-i18n="display.show"></button></div>
+            <div class="visibility-actions">
+              <button class="toggle-button" id="toggle-visibility" type="button" aria-pressed="false" aria-describedby="display-state">
+                <span id="visibility-label"></span>
+                <span class="toggle-state" aria-hidden="true"></span>
+              </button>
+            </div>
           </section>
         </fieldset>
       </aside>

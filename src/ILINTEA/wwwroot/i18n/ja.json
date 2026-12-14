@@ -201,6 +201,7 @@
   "state.hidden": "非表示",
   "state.countdown": "カウント中",
   "state.finished": "終了",
+  "display.element": "要素の表示",
   "display.title": "Programへの表示",
   "display.show": "表示する",
   "display.hide": "非表示にする",
