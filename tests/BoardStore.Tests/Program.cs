@@ -613,7 +613,7 @@ Run("Scene members are isolated and advancing needs no start command", () =>
     Equal(clock, board.Snapshot().Elements.Single(e => e.Visible).Id);
     var command = new SceneCommand(State().Version, "next", first);
     var next = board.ControlScenes(command)!;
-    Equal(clock, next.Scenes!.Fading!.Single());
+    Equal(500, next.Scenes!.FadeMs);
     Equal(text, next.Elements.Single(e => e.Visible).Id);
     Equal(null, board.ControlScenes(command));
     Equal(null, board.ControlScenes(new(State().Version, "remove", second)));
@@ -723,7 +723,7 @@ Run("Last scene advances to background and returns with the same effect", () =>
     Equal(true, State().BackgroundOnly);
     Equal(null, State().DueAt);
     Equal(700, State().FadeMs);
-    Equal(text, State().Fading!.Single());
+    Equal(12700L, State().FadeUntil);
     Equal(false, board.Snapshot().Elements.Single().Visible);
     Equal(null, board.Update(text, Patch() with { Visible = true }));
     Equal(null, board.ControlScenes(new(State().Version, "next", first)));

@@ -45,7 +45,8 @@ export function prepareSceneFade(previous, snapshot, stage, output) {
 
     const old = stage.querySelector('.scene-fade');
     const remaining = next?.fadeUntil - snapshot.serverTime;
-    if (!next?.fadeMs || !(remaining > 0)) {
+    // 初回表示・再接続時は切替前の映像がないため、編集中の要素から復元しない。
+    if (!previous || !next?.fadeMs || !(remaining > 0)) {
         old?.remove();
         return;
     }
@@ -53,16 +54,12 @@ export function prepareSceneFade(previous, snapshot, stage, output) {
     const layer = document.createElement('div');
     layer.className = 'scene-fade';
     layer.inert = true;
-    if (previous) {
-        for (const node of output.values()) {
-            if (!node.hidden) layer.append(node.cloneNode(true));
-        }
+    for (const node of output.values()) {
+        if (!node.hidden) layer.append(node.cloneNode(true));
     }
     // 連続切替でも先行するフェードは元の終了時刻に取り除く。
     if (old) layer.append(old);
     return () => {
-        // 途中参加時は初回描画後に、サーバーが記録した切替元を復元する。
-        if (!previous) appendSceneElements(layer, next.fading ?? [], output);
         stage.append(layer);
         const animation = layer.animate([{ opacity: Math.min(1, remaining / next.fadeMs) }, { opacity: 0 }],
             { duration: remaining, fill: 'forwards' });

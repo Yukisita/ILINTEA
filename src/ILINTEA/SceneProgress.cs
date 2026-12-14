@@ -4,7 +4,7 @@ public record Scene(Guid Id, string Name, Guid[] Elements, string Mode = "manual
 public record SceneCommand(long Version, string Action, Guid Id, string Name = "", string Mode = "manual",
     int Seconds = 0, int FadeMs = 0, Guid? NextId = null);
 public record SceneProgress(long Version, Scene[] Items, int Current = 0, long? DueAt = null,
-    bool Missed = false, Guid[]? Fading = null, long FadeUntil = 0, int FadeMs = 0, bool BackgroundOnly = false);
+    bool Missed = false, long FadeUntil = 0, int FadeMs = 0, bool BackgroundOnly = false);
 
 public sealed partial class BoardStore
 {
@@ -187,14 +187,11 @@ public sealed partial class BoardStore
         var backgroundOnly = index == scenes.Items.Length;
         var target = backgroundOnly ? null : scenes.Items[index];
         var fade = CurrentScene.FadeMs;
-        List<Guid> fading = [];
         for (int i = 0; i < elements.Count; i++)
         {
             var element = elements[i];
             var showOnEntry = EntryVisibility(element, now);
             var show = showOnEntry && target is not null && target.Elements.Contains(element.Id);
-            var waiting = element.DisplaySchedule?.At > now;
-            if (fade > 0 && !show && element.Visible && !waiting) fading.Add(element.Id);
             var playback = element.Playback;
             if (!show && playback?.StartedAt is not null)
                 playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
@@ -202,7 +199,7 @@ public sealed partial class BoardStore
                 DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
         }
         scenes = scenes with { Current = backgroundOnly ? scenes.Current : index,
-            BackgroundOnly = backgroundOnly, Fading = fading.ToArray(),
+            BackgroundOnly = backgroundOnly,
             FadeUntil = now.ToUnixTimeMilliseconds() + fade, FadeMs = fade };
         ScheduleNextScene();
     }

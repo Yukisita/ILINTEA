@@ -1,5 +1,5 @@
 import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=visibility-guard-1';
-import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
+import { createScenes, prepareSceneFade } from '/scenes.js?v=fade-output-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -1020,7 +1020,7 @@ async function addElement(kind) {
 
 function acceptState(snapshot) {
     if (snapshot.revision < state.revision) return;
-    const fade = prepareSceneFade(state.scenes, snapshot,
+    const fade = prepareSceneFade(state.revision < 0 ? null : state.scenes, snapshot,
         $(viewer ? 'stage' : 'program-stage'), viewer ? nodes : programNodes);
     state = snapshot;
     serverOffset = snapshot.serverTime - Date.now();
