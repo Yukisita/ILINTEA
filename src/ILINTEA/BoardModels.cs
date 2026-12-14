@@ -54,7 +54,7 @@ public record ScriptPlayback(double Speed = 45, double Offset = 0, DateTimeOffse
         (StartedAt is { } start ? Math.Max(0, (now - start).TotalSeconds) * Speed : 0);
 }
 
-public record DisplaySchedule(Guid Id, DateTimeOffset At);
+public record DisplaySchedule(Guid Id, DateTimeOffset At, bool Pending = true);
 public record AlarmSchedule(Guid Id, DateTimeOffset At, DateTimeOffset? CreatedAt = null);
 public record ScreenHighlight(Guid Id, DateTimeOffset Until);
 

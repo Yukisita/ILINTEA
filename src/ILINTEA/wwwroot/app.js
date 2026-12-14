@@ -4,8 +4,8 @@ import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
 import { connectBoardEvents } from '/board-connection.js?v=20261028-websocket';
-import { getAlarmState } from '/alarm-state.js?v=20261017';
-import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
+import { getAlarmState } from '/alarm-state.js?v=server-display-1';
+import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=server-display-1';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=fhd-canvas';
@@ -715,7 +715,7 @@ function renderDisplayControls() {
     if ($('display-state').textContent !== status) $('display-state').textContent = status;
     $('display-state').className = `display-state ${waiting ? 'waiting' : shown ? 'visible' : ''}`;
     $('display-status').textContent = waiting
-        ? t('display.waiting', { seconds: Math.ceil((Date.parse(element.displaySchedule.at) - Date.now() - serverOffset) / 1000) })
+        ? t('display.waiting', { seconds: Math.max(0, Math.ceil((Date.parse(element.displaySchedule.at) - Date.now() - serverOffset) / 1000)) })
         : onProgram ? t('display.hideBeforeSchedule') : t('display.hiddenUntilSchedule');
 }
 

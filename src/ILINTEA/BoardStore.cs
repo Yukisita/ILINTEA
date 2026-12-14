@@ -16,6 +16,8 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
     private long revision;
     private CanvasSettings canvas = new();
     private ScreenHighlight? highlight;
+    private ITimer? displayTimer;
+    private DateTimeOffset? nextDisplayAt;
 
     public BoardSnapshot Snapshot()
     {
@@ -437,18 +439,49 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         };
     }
 
-    private BoardSnapshot SnapshotCore()
+    private BoardSnapshot SnapshotCore() => SnapshotCore(clock.GetUtcNow());
+
+    private BoardSnapshot SnapshotCore(DateTimeOffset now)
     {
-        var now = clock.GetUtcNow();
         return new(revision, now.ToUnixTimeMilliseconds(), elements.Select(element =>
-            raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element).ToArray(),
+        {
+            if (element.DisplaySchedule is { } schedule && schedule.At <= now)
+                element = element with { DisplaySchedule = schedule with { Pending = false } };
+            return raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element;
+        }).ToArray(),
             canvas, highlight?.Until > now ? highlight : null, scenes);
+    }
+
+    // 端末の時計だけで予約表示を開始させず、次の期限に最新の状態を全端末へ配信する。
+    private void ScheduleDisplayUpdate(DateTimeOffset now)
+    {
+        var next = elements.Select(e => e.DisplaySchedule?.At).Where(at => at > now).Min();
+        if (next == nextDisplayAt) return;
+        displayTimer?.Dispose();
+        displayTimer = null;
+        nextDisplayAt = next;
+        if (next is not { } deadline) return;
+
+        displayTimer = clock.CreateTimer(_ =>
+        {
+            lock (gate)
+            {
+                if (nextDisplayAt != deadline) return;
+                var remaining = deadline - clock.GetUtcNow();
+                if (remaining > TimeSpan.Zero)
+                    displayTimer!.Change(remaining, Timeout.InfiniteTimeSpan);
+                else
+                    Publish();
+            }
+        }, null, deadline - now, Timeout.InfiniteTimeSpan);
     }
 
     private void Publish()
     {
         revision++;
-        var snapshot = SnapshotCore();
+        var now = clock.GetUtcNow();
+        ScheduleDisplayUpdate(now);
+        var snapshot = SnapshotCore(now);
         foreach (var channel in subscribers.Values) channel.Writer.TryWrite(snapshot);
     }
 }

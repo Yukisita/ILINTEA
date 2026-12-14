@@ -257,6 +257,32 @@ Run("Playback retains its position across speed changes, pause and resume", () =
     Equal<DateTimeOffset?>(null, playback.StartedAt);
 });
 
+Run("Display deadlines publish only current reservations and expire simultaneous entries together", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    var first = board.Add("clock")!.Id;
+    var second = board.Add("text")!.Id;
+    var third = board.Add("script")!.Id;
+    board.ScheduleDisplay(first, 2);
+    board.ScheduleDisplay(second, 2);
+    board.ScheduleDisplay(third, 5);
+    var subscription = board.Subscribe();
+    Assert(subscription.Reader.TryRead(out var initial), "Missing initial snapshot");
+    Assert(initial!.Elements.All(e => e.DisplaySchedule!.Pending), "Premature display");
+    clock.Fire();
+    Assert(subscription.Reader.TryRead(out var due), "Missing scheduled publication");
+    Equal(2, due!.Elements.Count(e => e.DisplaySchedule?.Pending == false));
+    Equal(true, due.Elements.Single(e => e.Id == third).DisplaySchedule!.Pending);
+    var stale = clock.Fire;
+    board.ControlScenes(new(due.Scenes!.Version, "background", due.Scenes.Items.Single().Id));
+    var revision = board.Snapshot().Revision;
+    stale();
+    Equal(revision, board.Snapshot().Revision);
+    Assert(board.Snapshot().Elements.All(e => !e.Visible), "Canceled timer revealed an element");
+    board.Unsubscribe(subscription.Id);
+});
+
 Run("Scheduled playback waits until its start and cannot be canceled at or after that time", () =>
 {
     var clock = new ManualTimeProvider();
