@@ -236,6 +236,7 @@
   "script.playing": "Playing",
   "script.stopped": "Stopped",
   "delete.button": "Delete element…",
+  "delete.stateChanged": "Deletion stopped because visibility or the scene changed. Check the current output before retrying.",
   "delete.confirmation": "This element is currently visible. Do you want to delete it?",
   "settings.download": "Download settings",
   "settings.title": "Settings",

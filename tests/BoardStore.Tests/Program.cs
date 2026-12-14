@@ -559,6 +559,44 @@ Run("Concurrent image replacements retain every revision and the latest publishe
     board.Unsubscribe(subscription.Id);
 });
 
+Run("Deletion requires current confirmation after automatic scene changes", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var id = board.Add("image", new("GIF89a"u8.ToArray(), "image/gif"), sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 1));
+    clock.Fire();
+    var version = State().Version;
+    var revision = board.Snapshot().Revision;
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id));
+    Equal(revision, board.Snapshot().Revision);
+    Equal(id, State().Items[1].Elements.Single());
+    Equal("image/gif", board.GetImage(id)!.ContentType);
+    board.ControlScenes(new(State().Version, "previous", second));
+    clock.Fire();
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id, version));
+    Equal(BoardStore.RemovalResult.Removed, board.Remove(id, State().Version));
+    Equal(null, board.GetImage(id));
+    Equal(BoardStore.RemovalResult.Missing, board.Remove(id));
+});
+
+Run("Scheduled elements require confirmation starting at the display deadline", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    var id = board.Add("text")!.Id;
+    var pending = board.Add("clock")!.Id;
+    board.ScheduleDisplay(id, 5);
+    board.ScheduleDisplay(pending, 10);
+    clock.Advance(5);
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id));
+    Equal(BoardStore.RemovalResult.Removed, board.Remove(pending));
+    Equal(id, board.Snapshot().Elements.Single().Id);
+});
+
 Run("Scene members are isolated and advancing needs no start command", () =>
 {
     var board = new BoardStore();

@@ -271,16 +271,26 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
-    public bool Remove(Guid id)
+    public enum RemovalResult { Removed, Missing, Conflict }
+
+    public RemovalResult Remove(Guid id, long? confirmedSceneVersion = null)
     {
         lock (gate)
         {
-            if (elements.RemoveAll(element => element.Id == id) == 0) return false;
+            var element = elements.Find(item => item.Id == id);
+            if (element is null) return RemovalResult.Missing;
+
+            // 表示予約の発火やシーン切替と競合しないよう、削除と同じロック内で確認する。
+            var onAir = element.Visible && !(element.DisplaySchedule?.At > clock.GetUtcNow());
+            if (confirmedSceneVersion is { } version ? version != scenes.Version : onAir)
+                return RemovalResult.Conflict;
+
+            elements.Remove(element);
             RemoveSceneElement(id);
             images.Remove(id);
             raffles.Remove(id);
             Publish();
-            return true;
+            return RemovalResult.Removed;
         }
     }
 

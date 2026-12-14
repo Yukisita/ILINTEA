@@ -236,6 +236,7 @@
   "script.playing": "再生中",
   "script.stopped": "停止中",
   "delete.button": "要素を削除…",
+  "delete.stateChanged": "表示状態またはシーンが変わったため、削除を中止しました。現在の表示を確認してください。",
   "delete.confirmation": "表示中の項目です。削除しますか？",
   "settings.download": "設定をダウンロード",
   "settings.title": "設定",

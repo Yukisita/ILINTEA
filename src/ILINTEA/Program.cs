@@ -255,8 +255,13 @@ app.MapDelete("/api/elements/{id:guid}/display-schedule/{scheduleId:guid}", (Gui
     board.CancelDisplay(id, scheduleId) ? Results.NoContent()
         : Results.NotFound(I18n.Error("errors.scheduleMissing")));
 
-app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board) =>
-    board.Remove(id) ? Results.NoContent() : Results.NotFound(I18n.Error("errors.elementMissing")));
+app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board, long? confirmedSceneVersion) =>
+    board.Remove(id, confirmedSceneVersion) switch
+    {
+        BoardStore.RemovalResult.Removed => Results.NoContent(),
+        BoardStore.RemovalResult.Missing => Results.NotFound(I18n.Error("errors.elementMissing")),
+        _ => Results.Conflict(I18n.Error("delete.stateChanged"))
+    });
 
 app.MapPost("/api/images", (IFormFile file, BoardStore board, CancellationToken cancellationToken, Guid? sceneId) =>
     SaveImage(null, file, board, cancellationToken, sceneId)).DisableAntiforgery();

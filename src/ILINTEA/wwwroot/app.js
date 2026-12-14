@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=scene-visibility-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=delete-guard-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -1284,8 +1284,11 @@ if (!viewer) {
         // Match Program visibility, which excludes unsent preview edits and future schedules.
         const element = state.elements.find((item) => item.id === selectedId);
         if (!element || displayActionBusy(element.id)) return;
-        const wasVisible = elementIsVisible(element);
-        if (wasVisible && !window.confirm(t('delete.confirmation'))) return;
+        let confirmedVersion = null;
+        if (elementIsVisible(element)) {
+            confirmedVersion = state.scenes.version;
+            if (!window.confirm(t('delete.confirmation'))) return;
+        }
         if (displayActionBusy(element.id)) return;
         const id = element.id;
         displayBusy = true;
@@ -1295,11 +1298,17 @@ if (!viewer) {
             if (!await flushEdits()) return;
             // A schedule or another editor may have shown it while earlier edits were finishing.
             const current = state.elements.find((item) => item.id === id);
-            if (!wasVisible && current && elementIsVisible(current)
-                && !window.confirm(t('delete.confirmation'))) return;
-            await request(`/api/elements/${id}`, { method: 'DELETE' });
+            if (confirmedVersion === null && current && elementIsVisible(current)) {
+                confirmedVersion = state.scenes.version;
+                if (!window.confirm(t('delete.confirmation'))) return;
+            }
+            const query = confirmedVersion === null ? '' : `?confirmedSceneVersion=${confirmedVersion}`;
+            await request(`/api/elements/${id}${query}`, { method: 'DELETE' });
             await refreshBoard();
-        } catch (error) { notify(error.message); }
+        } catch (error) {
+            notify(error.message);
+            if (error.status === 409) await refreshBoard().catch(failure => notify(failure.message));
+        }
         finally { displayBusy = false; renderDisplayControls(); }
     });
     $('stage').addEventListener('pointerdown', (event) => {
