@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=fhd-canvas">
-  <script type="module" src="/app.js?v=fhd-canvas"></script>
+  <link rel="stylesheet" href="/app.css?v=scene-stop-2">
+  <script type="module" src="/app.js?v=scene-stop-2"></script>
 </head>
 <body>
   <header class="navbar">
@@ -30,14 +30,14 @@
       <div class="button-group"><button id="add-clock" disabled data-i18n="add.clock"></button><button id="add-text" disabled data-i18n="add.text"></button><button id="add-alarm" disabled data-i18n="add.alarm"></button><button id="add-raffle" disabled data-i18n="add.raffle"></button><button id="add-image" disabled data-i18n="add.image"></button><button id="add-script" disabled data-i18n="add.script"></button><input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><input id="script-file" type="file" accept=".txt,text/plain" hidden></div>
     </div>
     <div class="workspace">
-      <section class="elements-panel editor-only" data-i18n-aria-label="elements.title">
-        <div class="panel-heading"><h2 data-i18n="elements.title"></h2><span id="element-count" class="muted"></span></div>
+      <section class="elements-panel editor-only" aria-labelledby="scene-owner">
+        <div class="panel-heading"><h2 id="scene-owner" data-i18n="elements.title"></h2><span id="element-count" class="muted"></span></div>
         <div id="element-list"></div>
       </section>
       <section class="canvas-column" data-i18n-aria-label="canvas.title">
         <div class="monitor-grid">
           <section class="monitor preview-monitor" data-i18n-aria-label="monitor.previewLabel">
-            <div class="monitor-heading editor-only"><h2><span class="monitor-dot"></span><span data-i18n="monitor.preview"></span></h2></div>
+            <div class="monitor-heading editor-only"><h2><span class="monitor-dot"></span><span data-i18n="monitor.preview"></span></h2><span id="scene-preview"></span></div>
             <div id="stage-host" class="stage-host">
               <div id="stage-viewport" class="stage-viewport"><div id="stage" class="stage"></div></div>
               <div id="viewer-highlight" class="screen-highlight viewer-only" aria-hidden="true" hidden></div>
@@ -46,13 +46,33 @@
             </div>
           </section>
           <section class="monitor program-monitor editor-only" data-i18n-aria-label="monitor.programLabel">
-            <div class="monitor-heading"><h2><span class="monitor-dot"></span><span data-i18n="monitor.program"></span></h2></div>
+            <div class="monitor-heading"><h2><span class="monitor-dot"></span><span data-i18n="monitor.program"></span></h2><span id="scene-program"></span></div>
             <div id="program-host" class="stage-host">
               <div id="program-viewport" class="stage-viewport"><div id="program-stage" class="stage"></div></div>
               <div id="program-highlight" class="screen-highlight" aria-hidden="true" hidden></div>
             </div>
           </section>
         </div>
+        <section id="scenes" class="editor-only">
+          <div class="scene-bar">
+            <button id="scene-toggle" aria-expanded="true" aria-controls="scene-list"></button>
+            <span id="scene-time"></span>
+            <button id="scene-jump" disabled data-i18n="scene.jump"></button>
+            <button id="scene-back" disabled data-i18n="scene.previous"></button>
+            <button id="scene-go" aria-keyshortcuts="Alt+Enter" title="Alt + Enter" disabled data-i18n="scene.next"></button>
+          </div>
+          <div id="scene-list">
+            <div id="scene-track"></div>
+            <div id="scene-background" role="img" data-i18n-aria-label="scene.background"></div>
+            <div id="scene-actions">
+              <button id="scene-add" disabled data-i18n="scene.add"></button>
+              <button id="scene-duplicate" disabled data-i18n="scene.duplicate"></button>
+              <button id="scene-duplicate-last" disabled data-i18n="scene.duplicateLast"></button>
+            </div>
+          </div>
+          <input type="range" id="scene-scroll" min="0" max="1" value="0" disabled
+                 aria-controls="scene-list" data-i18n-aria-label="scene.title">
+        </section>
       </section>
       <aside class="properties editor-only" data-i18n-aria-label="properties.title">
         <h2 id="property-title" data-i18n="properties.title"></h2>
@@ -292,6 +312,45 @@
       </div>
     </div>
     <form method="dialog" class="about-actions"><button type="submit" autofocus data-i18n="about.close"></button></form>
+  </dialog>
+  <dialog id="scene-dialog" class="about-dialog" aria-labelledby="scene-label">
+    <form id="scene-form">
+      <label><span id="scene-label" data-i18n="scene.name"></span><input id="scene-name" required maxlength="60" pattern=".*\S.*" autofocus></label>
+      <strong id="scene-route"></strong>
+      <div class="scene-fields">
+        <label><span data-i18n="scene.mode"></span>
+          <select id="scene-mode">
+            <option value="manual" data-i18n="scene.manual"></option>
+            <option value="delay" data-i18n="scene.delay"></option>
+            <option value="time" data-i18n="scene.time"></option>
+          </select>
+        </label>
+        <div>
+          <input id="scene-delay" type="number" min="1" max="86400" required data-i18n-aria-label="scene.delay">
+          <input id="scene-at" type="time" step="1" required data-i18n-aria-label="scene.time">
+        </div>
+        <label><span data-i18n="scene.effect"></span>
+          <select id="scene-effect"><option>Cut</option><option>Fade</option></select>
+        </label>
+        <label id="scene-duration"><span data-i18n="scene.duration"></span>
+          <input id="scene-fade" type="number" min="0.1" max="5" step="0.1" required>
+        </label>
+      </div>
+      <div class="scene-tools">
+        <button type="button" id="scene-copy" data-i18n="scene.copy"></button>
+        <button type="button" id="scene-delete" data-i18n="scene.remove"></button>
+        <button type="button" id="scene-cancel" data-i18n="scene.cancel"></button>
+        <button id="scene-save" data-i18n="scene.save"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="scene-advance-dialog" class="about-dialog" aria-labelledby="scene-advance-title" aria-describedby="scene-advance-detail">
+    <h3 id="scene-advance-title" data-i18n="scene.stopQuestion"></h3>
+    <p id="scene-advance-detail" data-i18n="scene.stopDetail"></p>
+    <div class="about-actions scene-tools">
+      <button type="button" id="scene-stop" autofocus data-i18n="scene.stop"></button>
+      <button type="button" id="scene-resume" data-i18n="scene.resume"></button>
+    </div>
   </dialog>
 </body>
 </html>

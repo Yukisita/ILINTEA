@@ -104,7 +104,7 @@ public record CanvasSettings
 }
 
 public record BoardSnapshot(long Revision, long ServerTime, Element[] Elements, CanvasSettings Canvas,
-    ScreenHighlight? Highlight = null);
+    ScreenHighlight? Highlight = null, SceneProgress? Scenes = null);
 
 public record RaffleSnapshot(Guid Id, string Phase, int CandidateCount, int WinnerCount,
     string[]? Characters = null, string[]? Labels = null, long? StartsAt = null, long? StopsAt = null,

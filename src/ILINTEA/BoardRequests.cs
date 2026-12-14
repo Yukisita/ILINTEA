@@ -10,7 +10,7 @@ public record ScriptControl(string Action, double? Speed)
 
 public record ScheduleDisplay(int DelaySeconds, DateTimeOffset? AlarmAt = null);
 public record ScheduleAlarm(DateTimeOffset At);
-public record CreateElement(string Kind, string? Text = null, string? CountdownText = null);
+public record CreateElement(string Kind, string? Text = null, string? CountdownText = null, Guid? SceneId = null);
 public record MoveElement(int Offset);
 
 public record CanvasPatch(string? AspectRatio, string? BackgroundColor)

@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace ILINTEA;
 
 // One in-memory board: property patches are serialized so editing text does not overwrite another user's placement.
-public sealed class BoardStore(TimeProvider? timeProvider = null)
+public sealed partial class BoardStore(TimeProvider? timeProvider = null)
 {
     public const int MaxElements = 20;
     public const int HighlightDurationSeconds = 5;
@@ -146,6 +146,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             highlight = null;
             elements.Clear();
             elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id })));
+            ResetScenes();
             images.Clear();
             raffles.Clear();
             foreach (var image in restoredImages) images.Add(image.Key, image.Value);
@@ -177,11 +178,12 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
-    public Element? Add(string kind, ImageData? image = null, string? text = null, string? countdownText = null)
+    public Element? Add(string kind, ImageData? image = null, string? text = null, string? countdownText = null, Guid? sceneId = null)
     {
         lock (gate)
         {
-            if (elements.Count >= MaxElements) return null;
+            var owner = sceneId is null ? CurrentScene : scenes.Items.FirstOrDefault(s => s.Id == sceneId);
+            if (owner is null || elements.Count >= MaxElements) return null;
             var element = (kind switch
             {
                 "clock" => new Element(Guid.NewGuid(), kind, 1320, 36, 552, 132, Align: "right"),
@@ -195,6 +197,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
             element = ScaleElement(element, canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight);
             elements.Insert(0, element);
+            SetMembers(owner, [element.Id, .. owner.Elements]);
             if (image is not null) images.Add(element.Id, image);
             Publish();
             return element;
@@ -250,14 +253,14 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             if (offset is not (-1 or 1)) return null;
             var index = elements.FindIndex(element => element.Id == id);
             if (index < 0) return null;
-            var target = Math.Clamp(index + offset, 0, elements.Count - 1);
-            if (target != index)
-            {
-                var element = elements[index];
-                elements.RemoveAt(index);
-                elements.Insert(target, element);
-                Publish();
-            }
+            var members = SceneForElement(id).Elements;
+            var target = index + offset;
+            while (target >= 0 && target < elements.Count && !members.Contains(elements[target].Id)) target += offset;
+            if (target < 0 || target >= elements.Count) return SnapshotCore();
+            var element = elements[index];
+            elements.RemoveAt(index);
+            elements.Insert(target, element);
+            Publish();
             return SnapshotCore();
         }
     }
@@ -267,6 +270,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         lock (gate)
         {
             if (elements.RemoveAll(element => element.Id == id) == 0) return false;
+            RemoveSceneElement(id);
             images.Remove(id);
             raffles.Remove(id);
             Publish();
@@ -359,7 +363,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             var index = elements.FindIndex(element => element.Id == id && (kind is null || element.Kind == kind));
             if (index < 0) return null;
             var updated = update(elements[index]);
-            if (updated is null) return null;
+            if (updated is null || (updated.Visible && (scenes.BackgroundOnly || !CurrentScene.Elements.Contains(id)))) return null;
             elements[index] = updated;
             Publish();
             return updated;
@@ -407,7 +411,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         var now = clock.GetUtcNow();
         return new(revision, now.ToUnixTimeMilliseconds(), elements.Select(element =>
             raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element).ToArray(),
-            canvas, highlight?.Until > now ? highlight : null);
+            canvas, highlight?.Until > now ? highlight : null, scenes);
     }
 
     private void Publish()

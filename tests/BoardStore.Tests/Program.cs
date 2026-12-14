@@ -559,6 +559,267 @@ Run("Concurrent image replacements retain every revision and the latest publishe
     board.Unsubscribe(subscription.Id);
 });
 
+Run("Scene members are isolated and advancing needs no start command", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var clock = board.Add("clock")!.Id;
+    board.Update(clock, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "edit", first, FadeMs: 500));
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var text = board.Add("text", sceneId: second)!.Id;
+    Equal(clock, State().Items[0].Elements.Single());
+    Equal(text, State().Items[1].Elements.Single());
+    Equal(null, board.Update(text, Patch() with { Visible = true }));
+    Equal(clock, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    var command = new SceneCommand(State().Version, "next", first);
+    var next = board.ControlScenes(command)!;
+    Equal(clock, next.Scenes!.Fading!.Single());
+    Equal(text, next.Elements.Single(e => e.Visible).Id);
+    Equal(null, board.ControlScenes(command));
+    Equal(null, board.ControlScenes(new(State().Version, "remove", second)));
+    board.ControlScenes(new(State().Version, "previous", second));
+    Equal(clock, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    board.Remove(text);
+    Equal(0, State().Items[1].Elements.Length);
+    Equal(text, next.Scenes.Items[1].Elements.Single());
+});
+
+Run("Next and previous use the same transition on each boundary", () =>
+{
+    var board = new BoardStore();
+    SceneProgress Command(string action, int fadeMs = 0)
+    {
+        var state = board.Snapshot().Scenes!;
+        return board.ControlScenes(new(state.Version, action, state.Items[state.Current].Id, FadeMs: fadeMs))!.Scenes!;
+    }
+    Command("add");
+    Command("add");
+    Command("edit", 750);
+    Equal(750, Command("next").FadeMs);
+    Equal(0, Command("next").FadeMs);
+    Command("edit", 1500);
+    Equal(0, Command("previous").FadeMs);
+    Equal(750, Command("previous").FadeMs);
+});
+
+Run("Jump skips intermediate scenes and protects the live scene", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "add", first));
+    var last = State().Items[2].Id;
+    var id = board.Add("text", sceneId: last)!.Id;
+    var jump = new SceneCommand(State().Version, "jump", last);
+    Equal(id, board.ControlScenes(jump)!.Elements.Single(e => e.Visible).Id);
+    Equal(2, State().Current);
+    Equal(null, board.ControlScenes(jump));
+    Equal(null, board.ControlScenes(new(State().Version, "remove", last)));
+    Equal(0, board.ControlScenes(new(State().Version, "jump", first))!.Scenes!.Current);
+    Equal(0, board.ControlScenes(new(State().Version, "remove", last))!.Elements.Length);
+});
+
+Run("Last scene advances to background and returns with the same effect", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var text = board.Add("text")!.Id;
+    board.Update(text, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2, FadeMs: 700));
+    clock.Fire();
+    Equal(true, State().BackgroundOnly);
+    Equal(null, State().DueAt);
+    Equal(700, State().FadeMs);
+    Equal(text, State().Fading!.Single());
+    Equal(false, board.Snapshot().Elements.Single().Visible);
+    Equal(null, board.Update(text, Patch() with { Visible = true }));
+    Equal(null, board.ControlScenes(new(State().Version, "next", first)));
+    board.ControlScenes(new(State().Version, "previous", first));
+    Equal(false, State().BackgroundOnly);
+    Equal(700, State().FadeMs);
+    Equal(true, board.Snapshot().Elements.Single().Visible);
+    board.ControlScenes(new(State().Version, "next", first));
+    board.ControlScenes(new(State().Version, "copy", first));
+    Equal(true, State().BackgroundOnly);
+    Equal(null, State().DueAt);
+    board.ControlScenes(new(State().Version, "jump", first));
+    Equal(false, State().BackgroundOnly);
+    Equal(0, State().FadeMs);
+});
+
+Run("Appending stops live advance before confirmation and keeps the copied settings", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var id = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", id, Mode: "delay", Seconds: 5, FadeMs: 900));
+    var stale = clock.Fire;
+    clock.Advance(2);
+    board.ControlScenes(new(State().Version, "copy", id));
+    stale();
+    Equal(false, State().BackgroundOnly);
+    Equal(0, State().Current);
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[0].Mode);
+    Equal(900, State().Items[0].FadeMs);
+    Equal("delay", State().Items[1].Mode);
+    Equal(5, State().Items[1].Seconds);
+    board.ControlScenes(new(State().Version, "resume", id));
+    Equal(20000L, State().DueAt);
+    Equal(null, board.ControlScenes(new(State().Version, "resume", id)));
+    clock.Fire();
+    Equal(1, State().Current);
+    board.ControlScenes(new(State().Version, "add", id));
+    board.ControlScenes(new(State().Version, "previous", State().Items[1].Id));
+    Equal(null, board.ControlScenes(new(State().Version, "resume", id)));
+});
+
+Run("Confirming stop discards resume data even for a fresh request", () =>
+{
+    var board = new BoardStore(new SceneClock());
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 5, FadeMs: 700));
+    board.ControlScenes(new(State().Version, "copy", first));
+    var paused = State();
+    Equal(null, board.ControlScenes(new(paused.Version, "stop", paused.Items[1].Id)));
+    var stopped = board.ControlScenes(new(paused.Version, "stop", first))!.Scenes!;
+    Equal("manual", stopped.Items[0].Mode);
+    Equal(700, stopped.Items[0].FadeMs);
+    Equal("delay", stopped.Items[1].Mode);
+    Equal(null, board.ControlScenes(new(paused.Version, "resume", first)));
+    Equal(null, board.ControlScenes(new(stopped.Version, "resume", first)));
+    Equal(null, State().DueAt);
+});
+
+Run("Resuming after a fixed time has passed stays on air", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var id = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", id, Mode: "time", Seconds: 20));
+    board.ControlScenes(new(State().Version, "add", id));
+    clock.Advance(12);
+    board.ControlScenes(new(State().Version, "resume", id));
+    Equal(true, State().Missed);
+    Equal(null, State().DueAt);
+    Equal(0, State().Current);
+});
+
+Run("Scene timers keep the deadline during preparation", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2));
+    Equal(12000L, State().DueAt);
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    Equal(null, State().DueAt);
+    board.ControlScenes(new(State().Version, "resume", first));
+    Equal(12000L, State().DueAt);
+    var fire = clock.Fire;
+    board.Add("text", sceneId: second);
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "time", Seconds: 20));
+    var third = board.ControlScenes(new(State().Version, "add", second))!.Scenes!.Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", third, Mode: "time", Seconds: 5));
+    board.ControlScenes(new(State().Version, "add", third));
+    Equal(fire, clock.Fire);
+    clock.Fire();
+    Equal(20000L, State().DueAt);
+    Equal(1, State().Current);
+    fire();
+    Equal(1, State().Current);
+    clock.Fire();
+    Equal(true, State().Missed);
+    Equal(null, State().DueAt);
+    Equal(2, State().Current);
+    Equal(null, board.ControlScenes(new(State().Version, "edit", third, Mode: "delay", Seconds: 0)));
+});
+
+Run("Copies retain outgoing settings, preserve live output and reject a stale transition", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 120, FadeMs: 700));
+    var deadline = State().DueAt;
+    board.ControlScenes(new(State().Version, "copy", first));
+    Equal(second, State().Items[1].Id);
+    Equal("delay", State().Items.Last().Mode);
+    Equal(120, State().Items.Last().Seconds);
+    Equal(700, State().Items.Last().FadeMs);
+    Equal(deadline, State().DueAt);
+    Equal(0, board.ControlScenes(new(State().Version, "jump", second))!.Scenes!.FadeMs);
+    var last = State().Items.Last().Id;
+    board.ControlScenes(new(State().Version, "copy", last));
+    Equal(4, State().Items.Length);
+    Equal(last, State().Items[2].Id);
+    Equal(700, State().Items[3].FadeMs);
+    Equal("delay", State().Items[3].Mode);
+    Equal(second, State().Items[State().Current].Id);
+    Equal(null, board.ControlScenes(new(State().Version, "edit", first, NextId: last)));
+    Equal(700, State().Items[0].FadeMs);
+});
+
+Run("Removing the next scene cancels its timer and resets only the preceding transition", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "time", Seconds: 20, FadeMs: 500));
+    board.ControlScenes(new(State().Version, "copy", second));
+    var third = State().Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2, FadeMs: 700));
+    var fire = clock.Fire;
+    board.ControlScenes(new(State().Version, "remove", second));
+    fire();
+    Equal(first, State().Items[State().Current].Id);
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[0].Mode);
+    Equal(0, State().Items[0].Seconds);
+    Equal(0, State().Items[0].FadeMs);
+    Equal("time", State().Items[1].Mode);
+    Equal(20, State().Items[1].Seconds);
+    Equal(500, State().Items[1].FadeMs);
+    board.ControlScenes(new(State().Version, "next", first));
+    Equal(20000L, State().DueAt);
+    Equal(0, State().FadeMs);
+    board.ControlScenes(new(State().Version, "add", third));
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[1].Mode);
+});
+
+Run("Scene copies can be edited and removed without changing the original", () =>
+{
+    var board = new BoardStore();
+    var original = board.Add("text")!.Id;
+    var state = board.Snapshot().Scenes!;
+    var first = state.Items.Single().Id;
+    state = board.ControlScenes(new(state.Version, "copy", first))!.Scenes!;
+    var copy = state.Items[1];
+    var id = copy.Elements.Single();
+    board.Update(id, Patch(text: "changed"));
+    Equal("", board.Snapshot().Elements.Single(e => e.Id == original).Text);
+    Equal(null, board.ControlScenes(new(state.Version, "move", copy.Id)));
+    var result = board.ControlScenes(new(state.Version, "remove", copy.Id))!;
+    Equal(original, result.Elements.Single().Id);
+    Equal(first, result.Scenes!.Items.Single().Id);
+    Equal(null, board.Add("clock", sceneId: copy.Id));
+});
+
 passed += await BoardArchiveTests.RunAsync();
 Console.WriteLine($"{passed} tests passed.");
 
@@ -584,4 +845,19 @@ sealed class ManualTimeProvider : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class SceneClock : TimeProvider
+{
+    private DateTimeOffset now = DateTimeOffset.UnixEpoch.AddSeconds(10);
+    public void Advance(int seconds) => now = now.AddSeconds(seconds);
+    public override DateTimeOffset GetUtcNow() => now;
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    public Action Fire { get; private set; } = null!;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        Fire = () => { now += dueTime; callback(state); };
+        return new Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
+    }
 }
