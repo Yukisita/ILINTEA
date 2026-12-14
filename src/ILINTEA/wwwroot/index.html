@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=scene-stop-2">
+  <link rel="stylesheet" href="/app.css?v=program-highlight-2">
   <script type="module" src="/app.js?v=scene-stop-2"></script>
 </head>
 <body>
@@ -20,7 +20,6 @@
     <div class="mode-bar">
       <nav class="mode-tabs" data-i18n-aria-label="navigation.label"><a href="/" id="edit-tab" data-i18n="navigation.edit"></a><a href="/view/" id="view-tab" data-i18n="navigation.view"></a></nav>
       <div class="mode-actions">
-        <button id="highlight-screen" class="editor-only" type="button" disabled aria-pressed="false" data-i18n="highlight.start" data-i18n-title="highlight.description"></button>
         <span id="viewer-alarm-status" class="muted viewer-only"></span>
         <div class="button-group viewer-only"><button id="flip-x" aria-pressed="false" data-i18n="viewer.flipX"></button><button id="flip-y" aria-pressed="false" data-i18n="viewer.flipY"></button><button id="fullscreen" data-i18n="viewer.fullscreen"></button></div>
       </div>
@@ -52,6 +51,7 @@
               <div id="program-highlight" class="screen-highlight" aria-hidden="true" hidden></div>
             </div>
           </section>
+          <button id="highlight-screen" class="editor-only" type="button" disabled aria-pressed="false" data-i18n="highlight.start" data-i18n-title="highlight.description"></button>
         </div>
         <section id="scenes" class="editor-only">
           <div class="scene-bar">

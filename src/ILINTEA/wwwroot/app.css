@@ -347,7 +347,10 @@ body:not(.viewer) main { flex: 1; min-height: 0; width: 100%; display: flex; fle
 body:not(.viewer) .mode-bar { margin-bottom: 6px; }
 body:not(.viewer) .workspace { flex: 1; min-width: 640px; min-height: 320px; grid-template-rows: minmax(0, 1fr) auto; align-items: stretch; }
 body:not(.viewer) .canvas-column { min-height: 0; display: flex; flex-direction: column; }
-body:not(.viewer) .monitor-grid { flex: 1; min-height: 0; }
+body:not(.viewer) .monitor-grid {
+  flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; row-gap: 10px;
+}
+#highlight-screen { grid-column: 2; --control-height: 28px; font-size: 16px; font-weight: 700; }
 body:not(.viewer) .monitor { min-height: 0; display: flex; flex-direction: column; }
 body:not(.viewer) .monitor .stage-host { --fit-stage-height: 1; flex: 1; min-height: 0; }
 body:not(.viewer) .elements-panel { max-height: 30dvh; overflow-y: auto; }
