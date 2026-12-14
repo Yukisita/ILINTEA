@@ -74,19 +74,19 @@ public sealed partial class BoardStore
                         : DateTimeOffset.FromUnixTimeMilliseconds(pause.Deadline));
                     break;
                 case "jump" when index != scenes.Current:
-                    MoveToScene(index, CurrentScene.FadeMs);
+                    MoveToScene(index);
                     break;
                 case "background" when index == scenes.Current && !scenes.BackgroundOnly:
                     EnterScene(scenes.Items.Length, rememberVisible: true);
                     break;
                 case "foreground" when index == scenes.Current && scenes.BackgroundOnly:
-                    EnterScene(index, CurrentScene.FadeMs, restoreVisible: true);
+                    EnterScene(index, restoreVisible: true);
                     break;
                 case "next" when index == scenes.Current && (!scenes.BackgroundOnly || index + 1 < scenes.Items.Length):
-                    MoveToScene(index + 1, CurrentScene.FadeMs);
+                    MoveToScene(index + 1);
                     break;
                 case "previous" when index == scenes.Current && index > 0:
-                    MoveToScene(index - 1, scenes.Items[index - 1].FadeMs);
+                    MoveToScene(index - 1);
                     break;
                 default:
                     if (!EditScenes(command, index)) return null;
@@ -167,22 +167,22 @@ public sealed partial class BoardStore
         return source with { Id = Guid.NewGuid(), Name = "", Elements = copies.Select(e => e.Id).ToArray() };
     }
 
-    private void MoveToScene(int index, int fadeMs)
+    private void MoveToScene(int index)
     {
         // 背景表示中の移動では復帰先だけを変更し、映像とタイマーは切り替えない。
         if (scenes.BackgroundOnly)
             scenes = scenes with { Current = index };
         else
-            EnterScene(index, fadeMs);
+            EnterScene(index);
     }
 
-    private void EnterScene(int index, int? transitionMs = null, bool rememberVisible = false, bool restoreVisible = false)
+    private void EnterScene(int index, bool rememberVisible = false, bool restoreVisible = false)
     {
         var now = clock.GetUtcNow();
         // 背景表示中は、戻り先として直前のシーンを保持する。
         var backgroundOnly = index == scenes.Items.Length;
         var target = backgroundOnly ? null : scenes.Items[index];
-        var fade = transitionMs ?? CurrentScene.FadeMs;
+        var fade = CurrentScene.FadeMs;
         // 手動で背景に切り替えた場合は、復帰時に非表示・予約中の要素を出さない。
         var restore = restoreVisible && visibleBeforeBackground is { } saved && saved.SceneId == target?.Id
             ? saved.Elements : null;

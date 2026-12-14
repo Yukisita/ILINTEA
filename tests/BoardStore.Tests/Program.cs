@@ -586,7 +586,7 @@ Run("Scene members are isolated and advancing needs no start command", () =>
     Equal(text, next.Scenes.Items[1].Elements.Single());
 });
 
-Run("Next and previous use the same transition on each boundary", () =>
+Run("Next and previous use the current scene's transition", () =>
 {
     var board = new BoardStore();
     SceneProgress Command(string action, int fadeMs = 0)
@@ -600,8 +600,8 @@ Run("Next and previous use the same transition on each boundary", () =>
     Equal(750, Command("next").FadeMs);
     Equal(0, Command("next").FadeMs);
     Command("edit", 1500);
+    Equal(1500, Command("previous").FadeMs);
     Equal(0, Command("previous").FadeMs);
-    Equal(750, Command("previous").FadeMs);
 });
 
 Run("Jump immediately uses the source effect in either direction", () =>
