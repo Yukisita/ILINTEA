@@ -40,7 +40,7 @@ function appendSceneElements(stage, ids, nodes) {
 export function prepareSceneFade(previous, snapshot, stage, output) {
     const next = snapshot.scenes;
     if (previous && next && previous.backgroundOnly === next.backgroundOnly
-        && previous.items[previous.current].id === next.items[next.current].id
+        && (next.backgroundOnly || previous.items[previous.current].id === next.items[next.current].id)
         && previous.fadeUntil === next.fadeUntil) return;
 
     const old = stage.querySelector('.scene-fade');
@@ -89,9 +89,11 @@ export function createScenes({ t, send, notify, redraw, now }) {
         const blocked = !connected || busy;
         const locked = blocked || performance.now() < lockedUntil;
         $('add').disabled = blocked || progress.items.length >= 100;
-        $('go').disabled = locked || progress.backgroundOnly;
-        $('back').disabled = locked || (!progress.backgroundOnly && !progress.current);
-        $('jump').disabled = locked || onAir(selected);
+        $('toggle-background').disabled = locked;
+        $('toggle-background').setAttribute('aria-pressed', String(progress.backgroundOnly));
+        $('go').disabled = locked || (progress.backgroundOnly && progress.current === progress.items.length - 1);
+        $('back').disabled = locked || !progress.current;
+        $('jump').disabled = locked || selected.id === live().id;
         $('jump').title = label('jump') + ' · ' + name(selected);
         $('track').inert = blocked;
         $('save').disabled = blocked;
@@ -225,6 +227,7 @@ export function createScenes({ t, send, notify, redraw, now }) {
         $('toggle').setAttribute('aria-expanded', String(!$('list').hidden));
         redraw();
     };
+    $('toggle-background').onclick = () => command(progress.backgroundOnly ? 'foreground' : 'background');
     $('go').onclick = () => command('next');
     $('back').onclick = () => command('previous');
     document.addEventListener('keydown', event => {
@@ -238,6 +241,7 @@ export function createScenes({ t, send, notify, redraw, now }) {
         const box = document.createElement('div');
         box.className = 'scene-segment';
         box.classList.toggle('on-air', onAir(item));
+        box.classList.toggle('resume-target', progress.backgroundOnly && item.id === live().id);
         box.classList.toggle('chosen', selected.id === item.id);
         box.classList.toggle('timed', item.mode === 'delay' && !!progress.dueAt);
         const pick = document.createElement('button');

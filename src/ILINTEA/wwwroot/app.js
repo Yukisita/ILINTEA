@@ -1,5 +1,5 @@
 import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=scene-stop-2';
-import { createScenes, prepareSceneFade } from '/scenes.js?v=scene-stop-2';
+import { createScenes, prepareSceneFade } from '/scenes.js?v=background-navigation-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
@@ -945,8 +945,7 @@ function renderHighlight() {
     const button = $('highlight-screen');
     button.disabled = !connected || settingsBusy || highlightBusy;
     button.setAttribute('aria-pressed', String(active));
-    const label = t(active ? 'highlight.stop' : 'highlight.start');
-    if (button.textContent !== label) button.textContent = label;
+    button.title = t(active ? 'highlight.stop' : 'highlight.description');
 }
 
 async function highlightScreen() {

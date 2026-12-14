@@ -74,7 +74,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   --control-padding-block: 3px;
   --control-line-height: 17px;
 }
-#highlight-screen, #toggle-visibility { min-height: calc(2 * var(--control-height)); }
+.program-actions button, #toggle-visibility { min-height: calc(2 * var(--control-height)); }
 body:not(.viewer) .navbar { padding-block: 5px; }
 body:not(.viewer) .navbar-button { font-size: var(--control-font-size); }
 body:not(.viewer) .brand { font-size: 16px; }
@@ -350,7 +350,32 @@ body:not(.viewer) .canvas-column { min-height: 0; display: flex; flex-direction:
 body:not(.viewer) .monitor-grid {
   flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; row-gap: 10px;
 }
-#highlight-screen { grid-column: 2; --control-height: 28px; font-size: 16px; font-weight: 700; }
+.program-actions { grid-column: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; --control-height: 28px; container-type: inline-size; }
+.program-actions button {
+  --active-color: #0958bb;
+  gap: 12px; padding-inline: 4px; font-size: 16px; font-weight: 700; white-space: normal;
+  color: var(--text); border-color: #adb5bd; background: var(--surface);
+}
+#scene-toggle-background { --active-color: #b02a37; }
+.program-actions button[aria-pressed="true"] {
+  background: var(--active-color); border-color: var(--active-color); color: white;
+}
+.program-actions button:hover:enabled { box-shadow: inset 0 0 0 1px currentColor; }
+.program-actions button:disabled { opacity: .65; border-style: dashed; }
+.toggle-state {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  width: 64px; height: 26px; padding: 3px 7px 3px 3px; border-radius: 20px;
+  background: #59636e; color: white; font: 700 12px/1 system-ui;
+}
+.toggle-state::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: currentColor; }
+.toggle-state::after { content: "OFF"; }
+.program-actions [aria-pressed="true"] .toggle-state {
+  flex-direction: row-reverse; padding-inline: 9px 3px; background: white; color: var(--active-color);
+}
+.program-actions [aria-pressed="true"] .toggle-state::after { content: "ON"; }
+@container (max-width: 410px) {
+  .program-actions button { flex-direction: column; gap: 3px; font-size: 14px; padding-block: 4px; }
+}
 body:not(.viewer) .monitor { min-height: 0; display: flex; flex-direction: column; }
 body:not(.viewer) .monitor .stage-host { --fit-stage-height: 1; flex: 1; min-height: 0; }
 body:not(.viewer) .elements-panel { max-height: 30dvh; overflow-y: auto; }
@@ -460,6 +485,7 @@ body:not(.viewer) #scenes {
 }
 .scene-segment.chosen { border-radius: 6px; outline: 2px solid var(--success); outline-offset: 0; }
 .on-air .scene-card { border-top-color: var(--danger); }
+#scene-track .resume-target .scene-card, #scene-track .resume-target .scene-transition { border-top-color: #e8a317; }
 .on-air.timed .scene-card::after {
   content: ""; position: absolute; bottom: 2px; left: 2px; height: 3px; width: var(--elapsed); background: var(--danger);
 }

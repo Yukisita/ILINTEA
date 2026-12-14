@@ -622,6 +622,32 @@ Run("Jump skips intermediate scenes and protects the live scene", () =>
     Equal(0, board.ControlScenes(new(State().Version, "remove", last))!.Elements.Length);
 });
 
+Run("Background button interrupts a non-final scene without revealing hidden elements on return", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var shown = board.Add("clock")!.Id;
+    board.Add("text");
+    board.Update(shown, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 5, FadeMs: 500));
+    var fire = clock.Fire;
+    var background = board.ControlScenes(new(State().Version, "background", first))!;
+    Equal(true, background.Scenes!.BackgroundOnly);
+    Equal(500, background.Scenes.FadeMs);
+    Equal(false, background.Elements.Any(e => e.Visible));
+    fire();
+    Equal(null, State().DueAt);
+    Equal(0, State().Current);
+    Equal(null, board.ControlScenes(new(State().Version, "background", first)));
+    var restored = board.ControlScenes(new(State().Version, "foreground", first))!;
+    Equal(shown, restored.Elements.Single(e => e.Visible).Id);
+    Equal(500, restored.Scenes!.FadeMs);
+    Equal(20000L, restored.Scenes.DueAt);
+});
+
 Run("Last scene advances to background and returns with the same effect", () =>
 {
     var clock = new SceneClock();
@@ -639,7 +665,7 @@ Run("Last scene advances to background and returns with the same effect", () =>
     Equal(false, board.Snapshot().Elements.Single().Visible);
     Equal(null, board.Update(text, Patch() with { Visible = true }));
     Equal(null, board.ControlScenes(new(State().Version, "next", first)));
-    board.ControlScenes(new(State().Version, "previous", first));
+    board.ControlScenes(new(State().Version, "foreground", first));
     Equal(false, State().BackgroundOnly);
     Equal(700, State().FadeMs);
     Equal(true, board.Snapshot().Elements.Single().Visible);
@@ -647,9 +673,37 @@ Run("Last scene advances to background and returns with the same effect", () =>
     board.ControlScenes(new(State().Version, "copy", first));
     Equal(true, State().BackgroundOnly);
     Equal(null, State().DueAt);
-    board.ControlScenes(new(State().Version, "jump", first));
-    Equal(false, State().BackgroundOnly);
-    Equal(0, State().FadeMs);
+    Equal(null, board.ControlScenes(new(State().Version, "jump", first)));
+    Equal(true, State().BackgroundOnly);
+});
+
+Run("Moving under background changes only the scene to reveal", () =>
+{
+    var board = new BoardStore(new SceneClock());
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    var text = board.Add("text", sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "delay", Seconds: 5, FadeMs: 600));
+    board.ControlScenes(new(State().Version, "background", first));
+    void Move(string action, Guid id, int expected)
+    {
+        var result = board.ControlScenes(new(State().Version, action, id))!;
+        Equal(expected, result.Scenes!.Current);
+        Equal(true, result.Scenes.BackgroundOnly);
+        Equal(false, result.Elements.Any(e => e.Visible));
+        Equal(null, result.Scenes.DueAt);
+    }
+    Move("next", first, 1);
+    Equal(null, board.ControlScenes(new(State().Version, "next", second)));
+    Move("previous", second, 0);
+    Move("jump", second, 1);
+    Equal(null, board.ControlScenes(new(State().Version, "foreground", first)));
+    var revealed = board.ControlScenes(new(State().Version, "foreground", second))!;
+    Equal(text, revealed.Elements.Single(e => e.Visible).Id);
+    Equal(600, revealed.Scenes!.FadeMs);
+    Equal(15000L, revealed.Scenes.DueAt);
 });
 
 Run("Appending stops live advance before confirmation and keeps the copied settings", () =>

@@ -12,12 +12,14 @@ public sealed partial class BoardStore
     private SceneProgress scenes = new(0, [new(Guid.NewGuid(), "", [])]);
     private long sceneGeneration;
     private ITimer? sceneTimer;
+    private (Guid SceneId, HashSet<Guid> Elements)? visibleBeforeBackground;
     private (long Version, string Mode, int Seconds, long Deadline, long Remaining)? pausedAdvance;
     private Scene CurrentScene => scenes.Items[scenes.Current];
 
     private void ResetScenes()
     {
         CancelSceneTimer();
+        visibleBeforeBackground = null;
         scenes = new(scenes.Version + 1, [new(Guid.NewGuid(), "", elements.Select(e => e.Id).ToArray())]);
     }
 
@@ -71,17 +73,20 @@ public sealed partial class BoardStore
                         ? clock.GetUtcNow().AddMilliseconds(pause.Remaining)
                         : DateTimeOffset.FromUnixTimeMilliseconds(pause.Deadline));
                     break;
-                case "jump" when scenes.BackgroundOnly || index != scenes.Current:
-                    EnterScene(index, 0);
+                case "jump" when index != scenes.Current:
+                    MoveToScene(index, 0);
                     break;
-                case "next" when index == scenes.Current && !scenes.BackgroundOnly:
-                    EnterScene(index + 1);
+                case "background" when index == scenes.Current && !scenes.BackgroundOnly:
+                    EnterScene(scenes.Items.Length, rememberVisible: true);
                     break;
-                case "previous" when index == scenes.Current && scenes.BackgroundOnly:
-                    EnterScene(index, CurrentScene.FadeMs);
+                case "foreground" when index == scenes.Current && scenes.BackgroundOnly:
+                    EnterScene(index, CurrentScene.FadeMs, restoreVisible: true);
+                    break;
+                case "next" when index == scenes.Current && (!scenes.BackgroundOnly || index + 1 < scenes.Items.Length):
+                    MoveToScene(index + 1, CurrentScene.FadeMs);
                     break;
                 case "previous" when index == scenes.Current && index > 0:
-                    EnterScene(index - 1, scenes.Items[index - 1].FadeMs);
+                    MoveToScene(index - 1, scenes.Items[index - 1].FadeMs);
                     break;
                 default:
                     if (!EditScenes(command, index)) return null;
@@ -162,20 +167,38 @@ public sealed partial class BoardStore
         return source with { Id = Guid.NewGuid(), Name = "", Elements = copies.Select(e => e.Id).ToArray() };
     }
 
-    private void EnterScene(int index, int? transitionMs = null)
+    private void MoveToScene(int index, int fadeMs)
+    {
+        // 背景表示中の移動では復帰先だけを変更し、映像とタイマーは切り替えない。
+        if (scenes.BackgroundOnly)
+            scenes = scenes with { Current = index };
+        else
+            EnterScene(index, fadeMs);
+    }
+
+    private void EnterScene(int index, int? transitionMs = null, bool rememberVisible = false, bool restoreVisible = false)
     {
         var now = clock.GetUtcNow();
         // 背景表示中は、戻り先として直前のシーンを保持する。
         var backgroundOnly = index == scenes.Items.Length;
         var target = backgroundOnly ? null : scenes.Items[index];
         var fade = transitionMs ?? CurrentScene.FadeMs;
+        // 手動で背景に切り替えた場合は、復帰時に非表示・予約中の要素を出さない。
+        var restore = restoreVisible && visibleBeforeBackground is { } saved && saved.SceneId == target?.Id
+            ? saved.Elements : null;
+        visibleBeforeBackground = rememberVisible ? (CurrentScene.Id, new HashSet<Guid>()) : null;
         List<Guid> fading = [];
         for (int i = 0; i < elements.Count; i++)
         {
             var element = elements[i];
-            var show = target is not null && target.Elements.Contains(element.Id) && element.Kind != "alarm";
+            var show = target is not null && target.Elements.Contains(element.Id) && element.Kind != "alarm"
+                && (restore is null || restore.Contains(element.Id));
             var waiting = element.DisplaySchedule?.At > now;
-            if (fade > 0 && !show && element.Visible && !waiting) fading.Add(element.Id);
+            if (!show && element.Visible && !waiting)
+            {
+                visibleBeforeBackground?.Elements.Add(element.Id);
+                if (fade > 0) fading.Add(element.Id);
+            }
             var playback = element.Playback;
             if (!show && playback?.StartedAt is not null)
                 playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
