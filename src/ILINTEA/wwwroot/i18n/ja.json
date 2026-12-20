@@ -260,6 +260,7 @@
   "errors.scriptContent": "TXT原稿は空欄にせず、UTF-8で1GB以下にしてください。",
   "errors.elementLimit": "要素は20個まで追加できます。",
   "errors.scriptSpeed": "スクロール速度は5～300の範囲で指定してください。",
+  "errors.scriptHidden": "原稿を本番に表示するか、表示予約を設定してから再生してください。",
   "errors.scriptMissing": "TXT原稿が見つかりません。",
   "errors.settings": "設定値を確認してください。",
   "errors.elementMissing": "この要素は削除されています。",

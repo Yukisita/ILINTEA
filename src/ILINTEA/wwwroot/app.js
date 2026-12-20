@@ -813,7 +813,7 @@ function renderScriptControls() {
     const busy = elementActionBusy(element.id);
     const running = !!element.playback.startedAt;
     $('replace-script').disabled = busy;
-    $('script-play').disabled = busy || running || ended;
+    $('script-play').disabled = busy || !element.visible || running || ended;
     $('script-pause').disabled = busy || !running;
     $('script-reset').disabled = busy;
     $('script-speed').disabled = busy;

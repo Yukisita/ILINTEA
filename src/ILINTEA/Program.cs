@@ -218,6 +218,8 @@ app.MapPost("/api/elements/{id:guid}/playback", (Guid id, ScriptControl control,
 {
     if (!control.IsValid()) return Results.BadRequest(I18n.Error("errors.scriptSpeed"));
     var element = board.ControlScript(id, control);
+    if (element is null && control.Action == "play" && board.Snapshot().Elements.Any(e => e.Id == id && e.Kind == "script"))
+        return Results.Conflict(I18n.Error("errors.scriptHidden"));
     return element is null ? Results.NotFound(I18n.Error("errors.scriptMissing")) : Results.Ok(element);
 });
 

@@ -231,8 +231,10 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
             var live = !scenes.BackgroundOnly && CurrentScene.Elements.Contains(id);
             if (patch.ShowOnEntry is not null && (live || current.Kind == "alarm")) return null;
             if (patch.Visible is not null && !live) return null;
-            if (patch.Visible is not null && current.DisplaySchedule?.At > now && playback?.StartedAt is not null)
-                playback = playback with { Offset = playback.PositionAt(now), StartedAt = patch.Visible.Value ? now : null };
+            if (patch.Visible is false && playback?.StartedAt is not null)
+                playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
+            else if (patch.Visible is true && current.DisplaySchedule?.At > now && playback?.StartedAt is not null)
+                playback = playback with { Offset = playback.PositionAt(now), StartedAt = now };
             if (patch.Text is not null && patch.Text != current.Text && playback is not null)
                 playback = playback with { Offset = 0, StartedAt = null };
             return ClampElementBounds(current with
@@ -326,6 +328,8 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
     public Element? ControlScript(Guid id, ScriptControl control) =>
         UpdateElement(id, element =>
         {
+            // Visible also covers a pending display, whose playback starts at the scheduled time.
+            if (control.Action == "play" && !element.Visible) return null;
             var playback = element.Playback!;
             var now = clock.GetUtcNow();
             var position = playback.PositionAt(now);

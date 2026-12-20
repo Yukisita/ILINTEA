@@ -235,11 +235,38 @@ Run("Highlights can be renewed or cleared and stale cancellation cannot clear a 
     board.Unsubscribe(subscription.Id);
 });
 
+Run("Preview and hidden scripts cannot play, hiding pauses at the current position", () =>
+{
+    var clock = new ManualTimeProvider();
+    var board = new BoardStore(clock);
+    var scenes = board.Snapshot().Scenes!;
+    scenes = board.ControlScenes(new(scenes.Version, "add", scenes.Items[0].Id))!.Scenes!;
+    var id = board.Add("script", text: "script", sceneId: scenes.Items[1].Id)!.Id;
+    var before = board.Snapshot();
+    Equal<Element?>(null, board.ControlScript(id, new("play", null)));
+    Equal(before.Revision, board.Snapshot().Revision);
+    clock.Now += TimeSpan.FromSeconds(5);
+    var live = board.ControlScenes(new(before.Scenes!.Version, "next", scenes.Items[0].Id))!;
+    Equal(new ScriptPlayback(), live.Elements.Single().Playback);
+    board.ControlScript(id, new("play", null));
+    clock.Now += TimeSpan.FromSeconds(2);
+    var hidden = board.Update(id, Patch() with { Visible = false })!;
+    Equal(new ScriptPlayback(Offset: 90), hidden.Playback);
+    Equal<Element?>(null, board.ControlScript(id, new("play", null)));
+    clock.Now += TimeSpan.FromSeconds(5);
+    var shown = board.Update(id, Patch() with { Visible = true })!;
+    Equal(hidden.Playback, shown.Playback);
+    var resumed = board.ControlScript(id, new("play", null))!.Playback!;
+    clock.Now += TimeSpan.FromSeconds(1);
+    Equal(135, resumed.PositionAt(clock.Now));
+});
+
 Run("Playback retains its position across speed changes, pause and resume", () =>
 {
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(3);
     var playback = board.ControlScript(id, new("speed", 60))!.Playback!;
@@ -288,6 +315,7 @@ Run("Scheduled playback waits until its start and cannot be canceled at or after
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     var scheduled = board.ScheduleDisplay(id, 10)!;
@@ -310,6 +338,7 @@ Run("Canceling a future display hides it and pauses playback at its current posi
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     var schedule = board.ScheduleDisplay(id, 10)!.DisplaySchedule!;
@@ -491,6 +520,7 @@ Run("Every successful element update publishes exactly one matching snapshot", (
     subscription.Reader.TryRead(out _);
     Check(() => board.Update(text.Id, Patch(text: "updated")));
     Check(() => board.ReplaceImage(image.Id, new([255, 216, 255], "image/jpeg")));
+    Check(() => board.Update(script.Id, Patch() with { Visible = true }));
     Check(() => board.ControlScript(script.Id, new("play", null)));
     var scheduled = Check(() => board.ScheduleDisplay(script.Id, 10));
     Check(() => board.CancelDisplay(script.Id, scheduled.DisplaySchedule!.Id)
@@ -549,6 +579,7 @@ Run("Manual display and text changes preserve scheduled playback rules", () =>
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "original")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     board.ScheduleDisplay(id, 10);
@@ -561,8 +592,8 @@ Run("Manual display and text changes preserve scheduled playback rules", () =>
     Equal<DisplaySchedule?>(null, hidden.DisplaySchedule);
     Equal<DateTimeOffset?>(null, hidden.Playback!.StartedAt);
     Equal(90, hidden.Playback.Offset);
-    board.ControlScript(id, new("play", null));
     var schedule = board.ScheduleDisplay(id, 10)!.DisplaySchedule;
+    Equal(schedule!.At, board.ControlScript(id, new("play", null))!.Playback!.StartedAt);
     var edited = board.Update(id, Patch(text: "replacement"))!;
     Equal(schedule, edited.DisplaySchedule);
     Equal(new ScriptPlayback(), edited.Playback);
