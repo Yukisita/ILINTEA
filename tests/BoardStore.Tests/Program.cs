@@ -8,13 +8,13 @@ Run("Patches clamp element size and position to the canvas", () =>
     var element = board.Update(id, Patch(x: -100, y: 9000, width: 1, height: 9000))!;
     Equal(0, element.X);
     Equal(0, element.Y);
-    Equal(80, element.Width);
-    Equal(720, element.Height);
+    Equal(120, element.Width);
+    Equal(1080, element.Height);
     element = board.Update(id, Patch(x: 9000, y: 9000, width: 9000, height: 1))!;
     Equal(0, element.X);
-    Equal(672, element.Y);
-    Equal(1280, element.Width);
-    Equal(48, element.Height);
+    Equal(1008, element.Y);
+    Equal(1920, element.Width);
+    Equal(72, element.Height);
 });
 
 Run("Partial patches retain placement and unrelated properties", () =>
@@ -70,6 +70,21 @@ Run("Clock hour format validation accepts only 12 or 24", () =>
         Assert(!(Patch() with { ClockHourFormat = format }).IsValid(), "Invalid hour format accepted");
 });
 
+Run("Custom ratios use the FHD long edge and leave space for minimum element bounds", () =>
+{
+    foreach (var (ratio, width, height) in new[] { ("16:9", 1920, 1080), ("4:3", 1920, 1440),
+        ("21:9", 1920, 823), ("9:21", 823, 1920), ("16:10", 1920, 1200),
+        ("9:16", 1080, 1920), ("1:16", 120, 1920), ("3840:2160", 1920, 1080) })
+    {
+        Assert(new CanvasPatch(ratio, null).IsValid(), ratio);
+        var canvas = new CanvasSettings(ratio);
+        Equal(width, canvas.Width);
+        Equal(height, canvas.Height);
+    }
+    foreach (var ratio in new[] { "", "1", "0:1", "1:0", "-1:1", "1.5:1", "1:2:3", "1:17", "27:1", "10000:9999", "1:1 " })
+        Assert(!new CanvasPatch(ratio, null).IsValid(), ratio);
+});
+
 Run("Aspect ratio changes scale position and size proportionally", () =>
 {
     var board = new BoardStore();
@@ -77,23 +92,51 @@ Run("Aspect ratio changes scale position and size proportionally", () =>
     board.Update(id, Patch(x: 200, y: 100, width: 400, height: 200));
     board.UpdateCanvas(new("9:16", null));
     var element = board.Snapshot().Elements.Single();
-    Equal(112.5, element.X);
-    Equal(100 * (1280d / 720), element.Y);
+    Equal(113, element.X);
+    Equal(178, element.Y);
     Equal(225, element.Width);
-    Equal(200 * (1280d / 720), element.Height);
+    Equal(356, element.Height);
+});
+
+Run("Custom ratios keep element and raffle button fields on whole pixels", () =>
+{
+    var board = new BoardStore();
+    board.UpdateCanvas(new("21:9", null));
+    var text = board.Add("text")!;
+    Equal(137, text.Y);
+    Equal(206, text.Height);
+    var raffle = board.Add("raffle")!;
+    board.Update(raffle.Id, Patch(x: 1799.5, y: 750.5, width: 120.5, height: 72.5) with
+    {
+        RaffleButtonX = 1799.5, RaffleButtonY = 750.5, RaffleButtonWidth = 120.5, RaffleButtonHeight = 72.5
+    });
+    foreach (var ratio in new[] { "21:9", "9:21", "3440:1440", "16:9" })
+    {
+        var canvas = board.UpdateCanvas(new(ratio, null));
+        void Check(double x, double y, double width, double height)
+        {
+            Assert(new[] { x, y, width, height }.All(double.IsInteger), "Fractional layout value");
+            Assert(x >= 0 && y >= 0 && x + width <= canvas.Width && y + height <= canvas.Height, "Outside canvas");
+        }
+        foreach (var item in board.Snapshot().Elements)
+        {
+            Check(item.X, item.Y, item.Width, item.Height);
+            if (item.RaffleButton is { } button) Check(button.X, button.Y, button.Width, button.Height);
+        }
+    }
 });
 
 Run("Elements stay within every supported canvas after creation and resizing", () =>
 {
     var board = new BoardStore();
-    foreach (var ratio in new[] { "16:9", "4:3", "1:1", "3:4", "9:16", "16:9" })
+    foreach (var ratio in new[] { "16:9", "4:3", "1:1", "3:4", "9:16", "3440:1440", "1:16", "26:1", "16:9" })
     {
         board.UpdateCanvas(new(ratio, null));
         var added = board.Add("clock")!;
         board.Update(added.Id, Patch(x: 9000, y: 9000, width: 1, height: 1));
         var snapshot = board.Snapshot();
         foreach (var element in snapshot.Elements)
-            Assert(element.Width >= 80 && element.Height >= 48 && element.X >= 0 && element.Y >= 0
+            Assert(element.Width >= 120 && element.Height >= 72 && element.X >= 0 && element.Y >= 0
                 && element.X + element.Width <= snapshot.Canvas.Width
                 && element.Y + element.Height <= snapshot.Canvas.Height, "Element exceeds canvas bounds");
     }
@@ -192,26 +235,79 @@ Run("Highlights can be renewed or cleared and stale cancellation cannot clear a 
     board.Unsubscribe(subscription.Id);
 });
 
+Run("Preview and hidden scripts cannot play, hiding pauses at the current position", () =>
+{
+    var clock = new ManualTimeProvider();
+    var board = new BoardStore(clock);
+    var scenes = board.Snapshot().Scenes!;
+    scenes = board.ControlScenes(new(scenes.Version, "add", scenes.Items[0].Id))!.Scenes!;
+    var id = board.Add("script", text: "script", sceneId: scenes.Items[1].Id)!.Id;
+    var before = board.Snapshot();
+    Equal<Element?>(null, board.ControlScript(id, new("play", null)));
+    Equal(before.Revision, board.Snapshot().Revision);
+    clock.Now += TimeSpan.FromSeconds(5);
+    var live = board.ControlScenes(new(before.Scenes!.Version, "next", scenes.Items[0].Id))!;
+    Equal(new ScriptPlayback(), live.Elements.Single().Playback);
+    board.ControlScript(id, new("play", null));
+    clock.Now += TimeSpan.FromSeconds(2);
+    var hidden = board.Update(id, Patch() with { Visible = false })!;
+    Equal(new ScriptPlayback(Offset: 90), hidden.Playback);
+    Equal<Element?>(null, board.ControlScript(id, new("play", null)));
+    clock.Now += TimeSpan.FromSeconds(5);
+    var shown = board.Update(id, Patch() with { Visible = true })!;
+    Equal(hidden.Playback, shown.Playback);
+    var resumed = board.ControlScript(id, new("play", null))!.Playback!;
+    clock.Now += TimeSpan.FromSeconds(1);
+    Equal(135, resumed.PositionAt(clock.Now));
+});
+
 Run("Playback retains its position across speed changes, pause and resume", () =>
 {
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(3);
     var playback = board.ControlScript(id, new("speed", 60))!.Playback!;
-    Equal(90, playback.PositionAt(clock.Now));
+    Equal(135, playback.PositionAt(clock.Now));
     clock.Now += TimeSpan.FromSeconds(2);
     playback = board.ControlScript(id, new("pause", null))!.Playback!;
-    Equal(210, playback.Offset);
+    Equal(255, playback.Offset);
     Equal<DateTimeOffset?>(null, playback.StartedAt);
     clock.Now += TimeSpan.FromSeconds(5);
     playback = board.ControlScript(id, new("play", null))!.Playback!;
     clock.Now += TimeSpan.FromSeconds(2);
-    Equal(330, playback.PositionAt(clock.Now));
+    Equal(375, playback.PositionAt(clock.Now));
     playback = board.ControlScript(id, new("reset", null))!.Playback!;
     Equal(0, playback.Offset);
     Equal<DateTimeOffset?>(null, playback.StartedAt);
+});
+
+Run("Display deadlines publish only current reservations and expire simultaneous entries together", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    var first = board.Add("clock")!.Id;
+    var second = board.Add("text")!.Id;
+    var third = board.Add("script")!.Id;
+    board.ScheduleDisplay(first, 2);
+    board.ScheduleDisplay(second, 2);
+    board.ScheduleDisplay(third, 5);
+    var subscription = board.Subscribe();
+    Assert(subscription.Reader.TryRead(out var initial), "Missing initial snapshot");
+    Assert(initial!.Elements.All(e => e.DisplaySchedule!.Pending), "Premature display");
+    clock.Fire();
+    Assert(subscription.Reader.TryRead(out var due), "Missing scheduled publication");
+    Equal(2, due!.Elements.Count(e => e.DisplaySchedule?.Pending == false));
+    Equal(true, due.Elements.Single(e => e.Id == third).DisplaySchedule!.Pending);
+    var stale = clock.Fire;
+    board.ControlScenes(new(due.Scenes!.Version, "background", due.Scenes.Items.Single().Id));
+    var revision = board.Snapshot().Revision;
+    stale();
+    Equal(revision, board.Snapshot().Revision);
+    Assert(board.Snapshot().Elements.All(e => !e.Visible), "Canceled timer revealed an element");
+    board.Unsubscribe(subscription.Id);
 });
 
 Run("Scheduled playback waits until its start and cannot be canceled at or after that time", () =>
@@ -219,6 +315,7 @@ Run("Scheduled playback waits until its start and cannot be canceled at or after
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     var scheduled = board.ScheduleDisplay(id, 10)!;
@@ -227,12 +324,12 @@ Run("Scheduled playback waits until its start and cannot be canceled at or after
     Equal<DateTimeOffset?>(schedule.At, scheduled.Playback!.StartedAt);
     clock.Now += TimeSpan.FromSeconds(9);
     var playback = board.ControlScript(id, new("speed", 50))!.Playback!;
-    Equal(60, playback.PositionAt(clock.Now));
+    Equal(90, playback.PositionAt(clock.Now));
     clock.Now += TimeSpan.FromSeconds(1);
-    Equal(60, playback.PositionAt(clock.Now));
+    Equal(90, playback.PositionAt(clock.Now));
     Assert(!board.CancelDisplay(id, schedule.Id), "Display canceled at its start time");
     clock.Now += TimeSpan.FromSeconds(1);
-    Equal(110, playback.PositionAt(clock.Now));
+    Equal(140, playback.PositionAt(clock.Now));
     Assert(!board.CancelDisplay(id, schedule.Id), "Display canceled after its start time");
 });
 
@@ -241,6 +338,7 @@ Run("Canceling a future display hides it and pauses playback at its current posi
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "script")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     var schedule = board.ScheduleDisplay(id, 10)!.DisplaySchedule!;
@@ -248,7 +346,7 @@ Run("Canceling a future display hides it and pauses playback at its current posi
     Assert(board.CancelDisplay(id, schedule.Id), "Future display was not canceled");
     var element = board.Snapshot().Elements.Single();
     Assert(!element.Visible && element.DisplaySchedule is null, "Canceled display is still scheduled or visible");
-    Equal(60, element.Playback!.Offset);
+    Equal(90, element.Playback!.Offset);
     Equal<DateTimeOffset?>(null, element.Playback.StartedAt);
 });
 
@@ -422,6 +520,7 @@ Run("Every successful element update publishes exactly one matching snapshot", (
     subscription.Reader.TryRead(out _);
     Check(() => board.Update(text.Id, Patch(text: "updated")));
     Check(() => board.ReplaceImage(image.Id, new([255, 216, 255], "image/jpeg")));
+    Check(() => board.Update(script.Id, Patch() with { Visible = true }));
     Check(() => board.ControlScript(script.Id, new("play", null)));
     var scheduled = Check(() => board.ScheduleDisplay(script.Id, 10));
     Check(() => board.CancelDisplay(script.Id, scheduled.DisplaySchedule!.Id)
@@ -480,20 +579,21 @@ Run("Manual display and text changes preserve scheduled playback rules", () =>
     var clock = new ManualTimeProvider();
     var board = new BoardStore(clock);
     var id = board.Add("script", text: "original")!.Id;
+    board.Update(id, Patch() with { Visible = true });
     board.ControlScript(id, new("play", null));
     clock.Now += TimeSpan.FromSeconds(2);
     board.ScheduleDisplay(id, 10);
     var shown = board.Update(id, Patch() with { Visible = true })!;
     Equal<DisplaySchedule?>(null, shown.DisplaySchedule);
     Equal<DateTimeOffset?>(clock.Now, shown.Playback!.StartedAt);
-    Equal(60, shown.Playback.Offset);
+    Equal(90, shown.Playback.Offset);
     board.ScheduleDisplay(id, 10);
     var hidden = board.Update(id, Patch() with { Visible = false })!;
     Equal<DisplaySchedule?>(null, hidden.DisplaySchedule);
     Equal<DateTimeOffset?>(null, hidden.Playback!.StartedAt);
-    Equal(60, hidden.Playback.Offset);
-    board.ControlScript(id, new("play", null));
+    Equal(90, hidden.Playback.Offset);
     var schedule = board.ScheduleDisplay(id, 10)!.DisplaySchedule;
+    Equal(schedule!.At, board.ControlScript(id, new("play", null))!.Playback!.StartedAt);
     var edited = board.Update(id, Patch(text: "replacement"))!;
     Equal(schedule, edited.DisplaySchedule);
     Equal(new ScriptPlayback(), edited.Playback);
@@ -514,6 +614,439 @@ Run("Concurrent image replacements retain every revision and the latest publishe
     Equal(snapshot.Revision, published!.Revision);
     Equal(snapshot.Elements.Single(), published.Elements.Single());
     board.Unsubscribe(subscription.Id);
+});
+
+Run("Deletion requires current confirmation after automatic scene changes", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var id = board.Add("image", new("GIF89a"u8.ToArray(), "image/gif"), sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 1));
+    clock.Fire();
+    var version = State().Version;
+    var revision = board.Snapshot().Revision;
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id));
+    Equal(revision, board.Snapshot().Revision);
+    Equal(id, State().Items[1].Elements.Single());
+    Equal("image/gif", board.GetImage(id)!.ContentType);
+    board.ControlScenes(new(State().Version, "previous", second));
+    clock.Fire();
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id, version));
+    Equal(BoardStore.RemovalResult.Removed, board.Remove(id, State().Version));
+    Equal(null, board.GetImage(id));
+    Equal(BoardStore.RemovalResult.Missing, board.Remove(id));
+});
+
+Run("Scheduled elements require confirmation starting at the display deadline", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    var id = board.Add("text")!.Id;
+    var pending = board.Add("clock")!.Id;
+    board.ScheduleDisplay(id, 5);
+    board.ScheduleDisplay(pending, 10);
+    clock.Advance(5);
+    Equal(BoardStore.RemovalResult.Conflict, board.Remove(id));
+    Equal(BoardStore.RemovalResult.Removed, board.Remove(pending));
+    Equal(id, board.Snapshot().Elements.Single().Id);
+});
+
+Run("Scene members are isolated and advancing needs no start command", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var clock = board.Add("clock")!.Id;
+    board.Update(clock, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "edit", first, FadeMs: 500));
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var text = board.Add("text", sceneId: second)!.Id;
+    Equal(clock, State().Items[0].Elements.Single());
+    Equal(text, State().Items[1].Elements.Single());
+    Equal(null, board.Update(text, Patch() with { Visible = true }));
+    Equal(clock, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    var command = new SceneCommand(State().Version, "next", first);
+    var next = board.ControlScenes(command)!;
+    Equal(500, next.Scenes!.FadeMs);
+    Equal(text, next.Elements.Single(e => e.Visible).Id);
+    Equal(null, board.ControlScenes(command));
+    Equal(null, board.ControlScenes(new(State().Version, "remove", second)));
+    board.ControlScenes(new(State().Version, "previous", second));
+    Equal(clock, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    board.Remove(text);
+    Equal(0, State().Items[1].Elements.Length);
+    Equal(text, next.Scenes.Items[1].Elements.Single());
+});
+
+Run("Next and previous use the current scene's transition", () =>
+{
+    var board = new BoardStore();
+    SceneProgress Command(string action, int fadeMs = 0)
+    {
+        var state = board.Snapshot().Scenes!;
+        return board.ControlScenes(new(state.Version, action, state.Items[state.Current].Id, FadeMs: fadeMs))!.Scenes!;
+    }
+    Command("add");
+    Command("add");
+    Command("edit", 750);
+    Equal(750, Command("next").FadeMs);
+    Equal(0, Command("next").FadeMs);
+    Command("edit", 1500);
+    Equal(1500, Command("previous").FadeMs);
+    Equal(0, Command("previous").FadeMs);
+});
+
+Run("Jump immediately uses the source effect in either direction", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "add", first));
+    var last = State().Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 60, FadeMs: 700));
+    var oldTimer = clock.Fire;
+    board.ControlScenes(new(State().Version, "edit", last, Mode: "time", Seconds: 120, FadeMs: 1500));
+    var forward = board.ControlScenes(new(State().Version, "jump", last))!.Scenes!;
+    Equal(2, forward.Current);
+    Equal(700, forward.FadeMs);
+    Equal(120000L, forward.DueAt);
+    oldTimer();
+    Equal(2, State().Current);
+    var backward = board.ControlScenes(new(State().Version, "jump", first))!.Scenes!;
+    Equal(0, backward.Current);
+    Equal(1500, backward.FadeMs);
+});
+
+Run("Jump skips intermediate scenes and protects the live scene", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "add", first));
+    var last = State().Items[2].Id;
+    var id = board.Add("text", sceneId: last)!.Id;
+    var jump = new SceneCommand(State().Version, "jump", last);
+    Equal(id, board.ControlScenes(jump)!.Elements.Single(e => e.Visible).Id);
+    Equal(0, State().FadeMs);
+    Equal(2, State().Current);
+    Equal(null, board.ControlScenes(jump));
+    Equal(null, board.ControlScenes(new(State().Version, "remove", last)));
+    Equal(0, board.ControlScenes(new(State().Version, "jump", first))!.Scenes!.Current);
+    Equal(0, board.ControlScenes(new(State().Version, "remove", last))!.Elements.Length);
+});
+
+Run("Background button interrupts a non-final scene without revealing hidden elements on return", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var shown = board.Add("clock")!.Id;
+    board.Add("text");
+    board.Update(shown, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "add", first));
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 5, FadeMs: 500));
+    var fire = clock.Fire;
+    var background = board.ControlScenes(new(State().Version, "background", first))!;
+    Equal(true, background.Scenes!.BackgroundOnly);
+    Equal(500, background.Scenes.FadeMs);
+    Equal(false, background.Elements.Any(e => e.Visible));
+    fire();
+    Equal(null, State().DueAt);
+    Equal(0, State().Current);
+    Equal(null, board.ControlScenes(new(State().Version, "background", first)));
+    var restored = board.ControlScenes(new(State().Version, "foreground", first))!;
+    Equal(shown, restored.Elements.Single(e => e.Visible).Id);
+    Equal(500, restored.Scenes!.FadeMs);
+    Equal(20000L, restored.Scenes.DueAt);
+});
+
+Run("Last scene advances to background and returns with the same effect", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var text = board.Add("text")!.Id;
+    board.Update(text, Patch() with { Visible = true });
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2, FadeMs: 700));
+    clock.Fire();
+    Equal(true, State().BackgroundOnly);
+    Equal(null, State().DueAt);
+    Equal(700, State().FadeMs);
+    Equal(12700L, State().FadeUntil);
+    Equal(false, board.Snapshot().Elements.Single().Visible);
+    Equal(null, board.Update(text, Patch() with { Visible = true }));
+    Equal(null, board.ControlScenes(new(State().Version, "next", first)));
+    board.ControlScenes(new(State().Version, "foreground", first));
+    Equal(false, State().BackgroundOnly);
+    Equal(700, State().FadeMs);
+    Equal(true, board.Snapshot().Elements.Single().Visible);
+    board.ControlScenes(new(State().Version, "next", first));
+    board.ControlScenes(new(State().Version, "copy", first));
+    Equal(true, State().BackgroundOnly);
+    Equal(null, State().DueAt);
+    Equal(null, board.ControlScenes(new(State().Version, "jump", first)));
+    Equal(true, State().BackgroundOnly);
+});
+
+Run("Moving under background changes only the scene to reveal", () =>
+{
+    var board = new BoardStore(new SceneClock());
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    var text = board.Add("text", sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "delay", Seconds: 5, FadeMs: 600));
+    board.ControlScenes(new(State().Version, "background", first));
+    void Move(string action, Guid id, int expected)
+    {
+        var result = board.ControlScenes(new(State().Version, action, id))!;
+        Equal(expected, result.Scenes!.Current);
+        Equal(true, result.Scenes.BackgroundOnly);
+        Equal(false, result.Elements.Any(e => e.Visible));
+        Equal(null, result.Scenes.DueAt);
+    }
+    Move("next", first, 1);
+    Equal(null, board.ControlScenes(new(State().Version, "next", second)));
+    Move("previous", second, 0);
+    Move("jump", second, 1);
+    Equal(null, board.ControlScenes(new(State().Version, "foreground", first)));
+    var revealed = board.ControlScenes(new(State().Version, "foreground", second))!;
+    Equal(text, revealed.Elements.Single(e => e.Visible).Id);
+    Equal(600, revealed.Scenes!.FadeMs);
+    Equal(15000L, revealed.Scenes.DueAt);
+});
+
+Run("Appending stops live advance before confirmation and keeps the copied settings", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var id = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", id, Mode: "delay", Seconds: 5, FadeMs: 900));
+    var stale = clock.Fire;
+    clock.Advance(2);
+    board.ControlScenes(new(State().Version, "copy", id));
+    stale();
+    Equal(false, State().BackgroundOnly);
+    Equal(0, State().Current);
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[0].Mode);
+    Equal(900, State().Items[0].FadeMs);
+    Equal("delay", State().Items[1].Mode);
+    Equal(5, State().Items[1].Seconds);
+    board.ControlScenes(new(State().Version, "resume", id));
+    Equal(20000L, State().DueAt);
+    Equal(null, board.ControlScenes(new(State().Version, "resume", id)));
+    clock.Fire();
+    Equal(1, State().Current);
+    board.ControlScenes(new(State().Version, "add", id));
+    board.ControlScenes(new(State().Version, "previous", State().Items[1].Id));
+    Equal(null, board.ControlScenes(new(State().Version, "resume", id)));
+});
+
+Run("Confirming stop discards resume data even for a fresh request", () =>
+{
+    var board = new BoardStore(new SceneClock());
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 5, FadeMs: 700));
+    board.ControlScenes(new(State().Version, "copy", first));
+    var paused = State();
+    Equal(null, board.ControlScenes(new(paused.Version, "stop", paused.Items[1].Id)));
+    var stopped = board.ControlScenes(new(paused.Version, "stop", first))!.Scenes!;
+    Equal("manual", stopped.Items[0].Mode);
+    Equal(700, stopped.Items[0].FadeMs);
+    Equal("delay", stopped.Items[1].Mode);
+    Equal(null, board.ControlScenes(new(paused.Version, "resume", first)));
+    Equal(null, board.ControlScenes(new(stopped.Version, "resume", first)));
+    Equal(null, State().DueAt);
+});
+
+Run("Resuming after a fixed time has passed stays on air", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var id = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", id, Mode: "time", Seconds: 20));
+    board.ControlScenes(new(State().Version, "add", id));
+    clock.Advance(12);
+    board.ControlScenes(new(State().Version, "resume", id));
+    Equal(true, State().Missed);
+    Equal(null, State().DueAt);
+    Equal(0, State().Current);
+});
+
+Run("Scene timers keep the deadline during preparation", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2));
+    Equal(12000L, State().DueAt);
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    Equal(null, State().DueAt);
+    board.ControlScenes(new(State().Version, "resume", first));
+    Equal(12000L, State().DueAt);
+    var fire = clock.Fire;
+    board.Add("text", sceneId: second);
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "time", Seconds: 20));
+    var third = board.ControlScenes(new(State().Version, "add", second))!.Scenes!.Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", third, Mode: "time", Seconds: 5));
+    board.ControlScenes(new(State().Version, "add", third));
+    Equal(fire, clock.Fire);
+    clock.Fire();
+    Equal(20000L, State().DueAt);
+    Equal(1, State().Current);
+    fire();
+    Equal(1, State().Current);
+    clock.Fire();
+    Equal(true, State().Missed);
+    Equal(null, State().DueAt);
+    Equal(2, State().Current);
+    Equal(null, board.ControlScenes(new(State().Version, "edit", third, Mode: "delay", Seconds: 0)));
+});
+
+Run("Copies retain outgoing settings, preserve live output and reject a stale transition", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 120, FadeMs: 700));
+    var deadline = State().DueAt;
+    board.ControlScenes(new(State().Version, "copy", first));
+    Equal(second, State().Items[1].Id);
+    Equal("delay", State().Items.Last().Mode);
+    Equal(120, State().Items.Last().Seconds);
+    Equal(700, State().Items.Last().FadeMs);
+    Equal(deadline, State().DueAt);
+    Equal(700, board.ControlScenes(new(State().Version, "jump", second))!.Scenes!.FadeMs);
+    var last = State().Items.Last().Id;
+    board.ControlScenes(new(State().Version, "copy", last));
+    Equal(4, State().Items.Length);
+    Equal(last, State().Items[2].Id);
+    Equal(700, State().Items[3].FadeMs);
+    Equal("delay", State().Items[3].Mode);
+    Equal(second, State().Items[State().Current].Id);
+    Equal(null, board.ControlScenes(new(State().Version, "edit", first, NextId: last)));
+    Equal(700, State().Items[0].FadeMs);
+});
+
+Run("Removing the next scene cancels its timer and resets only the preceding transition", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    board.ControlScenes(new(State().Version, "add", first));
+    var second = State().Items[1].Id;
+    board.ControlScenes(new(State().Version, "edit", second, Mode: "time", Seconds: 20, FadeMs: 500));
+    board.ControlScenes(new(State().Version, "copy", second));
+    var third = State().Items[2].Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2, FadeMs: 700));
+    var fire = clock.Fire;
+    board.ControlScenes(new(State().Version, "remove", second));
+    fire();
+    Equal(first, State().Items[State().Current].Id);
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[0].Mode);
+    Equal(0, State().Items[0].Seconds);
+    Equal(0, State().Items[0].FadeMs);
+    Equal("time", State().Items[1].Mode);
+    Equal(20, State().Items[1].Seconds);
+    Equal(500, State().Items[1].FadeMs);
+    board.ControlScenes(new(State().Version, "next", first));
+    Equal(20000L, State().DueAt);
+    Equal(0, State().FadeMs);
+    board.ControlScenes(new(State().Version, "add", third));
+    Equal(null, State().DueAt);
+    Equal("manual", State().Items[1].Mode);
+});
+
+Run("Stale visibility requests conflict without changing output, even after returning to the original scene", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var id = board.Add("text", sceneId: second)!.Id;
+    board.ControlScenes(new(State().Version, "edit", first, Mode: "delay", Seconds: 2));
+    var version = State().Version;
+    var off = Patch() with { ShowOnEntry = false };
+    clock.Fire();
+    var revision = board.Snapshot().Revision;
+    Equal(null, board.Update(id, off, version, out var conflict));
+    Equal(true, conflict);
+    Equal(revision, board.Snapshot().Revision);
+    Equal(true, board.Snapshot().Elements.Single().Visible);
+    var liveVersion = State().Version;
+    board.ControlScenes(new(State().Version, "previous", second));
+    Equal(null, board.Update(id, Patch() with { Visible = false }, liveVersion, out conflict));
+    Equal(true, conflict);
+    Equal(null, board.Update(id, off, version, out conflict));
+    Equal(true, conflict);
+    Equal(false, board.Update(id, off, State().Version, out conflict)!.ShowOnEntry);
+    Equal(false, conflict);
+    board.Remove(id);
+    Equal(null, board.Update(id, off, version, out conflict));
+    Equal(false, conflict);
+});
+
+Run("Preview visibility survives copy, navigation and background without changing live output", () =>
+{
+    var board = new BoardStore();
+    SceneProgress State() => board.Snapshot().Scenes!;
+    var first = State().Items.Single().Id;
+    var live = board.Add("clock")!.Id;
+    board.Update(live, Patch() with { Visible = true });
+    var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+    var hidden = board.Add("text", sceneId: second)!.Id;
+    var shown = board.Add("clock", sceneId: second)!.Id;
+    board.Update(hidden, Patch() with { ShowOnEntry = false });
+    Equal(live, board.Snapshot().Elements.Single(e => e.Visible).Id);
+    var copy = board.ControlScenes(new(State().Version, "copy", second))!.Scenes!.Items.Last();
+    board.Update(hidden, Patch() with { ShowOnEntry = true });
+    var jumped = board.ControlScenes(new(State().Version, "jump", copy.Id))!;
+    Equal("clock", jumped.Elements.Single(e => e.Visible).Kind);
+    Equal(null, board.Update(copy.Elements[0], Patch() with { ShowOnEntry = false }));
+    var back = board.ControlScenes(new(State().Version, "previous", copy.Id))!;
+    Equal(2, back.Elements.Count(e => e.Visible));
+    board.ControlScenes(new(State().Version, "background", second));
+    board.Update(shown, Patch() with { ShowOnEntry = false });
+    Equal(false, board.Snapshot().Elements.Any(e => e.Visible));
+    var restored = board.ControlScenes(new(State().Version, "foreground", second))!;
+    Equal(hidden, restored.Elements.Single(e => e.Visible).Id);
+});
+
+Run("Scene copies can be edited and removed without changing the original", () =>
+{
+    var board = new BoardStore();
+    var original = board.Add("text")!.Id;
+    var state = board.Snapshot().Scenes!;
+    var first = state.Items.Single().Id;
+    state = board.ControlScenes(new(state.Version, "copy", first))!.Scenes!;
+    var copy = state.Items[1];
+    var id = copy.Elements.Single();
+    board.Update(id, Patch(text: "changed"));
+    Equal("", board.Snapshot().Elements.Single(e => e.Id == original).Text);
+    Equal(null, board.ControlScenes(new(state.Version, "move", copy.Id)));
+    var result = board.ControlScenes(new(state.Version, "remove", copy.Id))!;
+    Equal(original, result.Elements.Single().Id);
+    Equal(first, result.Scenes!.Items.Single().Id);
+    Equal(null, board.Add("clock", sceneId: copy.Id));
 });
 
 passed += await BoardArchiveTests.RunAsync();
@@ -541,4 +1074,19 @@ sealed class ManualTimeProvider : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class SceneClock : TimeProvider
+{
+    private DateTimeOffset now = DateTimeOffset.UnixEpoch.AddSeconds(10);
+    public void Advance(int seconds) => now = now.AddSeconds(seconds);
+    public override DateTimeOffset GetUtcNow() => now;
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    public Action Fire { get; private set; } = null!;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        Fire = () => { now += dueTime; callback(state); };
+        return new Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
+    }
 }

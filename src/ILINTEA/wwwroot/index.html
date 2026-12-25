@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/vnd.microsoft.icon" href="/images/ILINTEA_icon.ico">
   <title data-i18n="app.name"></title>
-  <link rel="stylesheet" href="/app.css?v=20261115-alarm-spacing">
-  <script type="module" src="/app.js?v=20261115-alarm-spacing"></script>
+  <link rel="stylesheet" href="/app.css?v=element-toggle-1">
+  <script type="module" src="/app.js?v=script-playback-1"></script>
 </head>
 <body>
   <header class="navbar">
@@ -20,24 +20,23 @@
     <div class="mode-bar">
       <nav class="mode-tabs" data-i18n-aria-label="navigation.label"><a href="/" id="edit-tab" data-i18n="navigation.edit"></a><a href="/view/" id="view-tab" data-i18n="navigation.view"></a></nav>
       <div class="mode-actions">
-        <button id="highlight-screen" class="editor-only" type="button" disabled aria-pressed="false" data-i18n="highlight.start" data-i18n-title="highlight.description"></button>
         <span id="viewer-alarm-status" class="muted viewer-only"></span>
         <div class="button-group viewer-only"><button id="flip-x" aria-pressed="false" data-i18n="viewer.flipX"></button><button id="flip-y" aria-pressed="false" data-i18n="viewer.flipY"></button><button id="fullscreen" data-i18n="viewer.fullscreen"></button></div>
       </div>
     </div>
     <div id="notice" class="notice" role="alert" hidden></div>
     <div class="toolbar editor-only">
-      <div class="button-group"><button id="add-clock" disabled data-i18n="add.clock"></button><button id="add-text" disabled data-i18n="add.text"></button><button id="add-alarm" disabled data-i18n="add.alarm"></button><button id="add-image" disabled data-i18n="add.image"></button><button id="add-script" disabled data-i18n="add.script"></button><input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><input id="script-file" type="file" accept=".txt,text/plain" hidden></div>
+      <div class="button-group"><button id="add-clock" disabled data-i18n="add.clock"></button><button id="add-text" disabled data-i18n="add.text"></button><button id="add-alarm" disabled data-i18n="add.alarm"></button><button id="add-raffle" disabled data-i18n="add.raffle"></button><button id="add-image" disabled data-i18n="add.image"></button><button id="add-script" disabled data-i18n="add.script"></button><input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden><input id="script-file" type="file" accept=".txt,text/plain" hidden></div>
     </div>
     <div class="workspace">
-      <section class="elements-panel editor-only" data-i18n-aria-label="elements.title">
-        <div class="panel-heading"><h2 data-i18n="elements.title"></h2><span id="element-count" class="muted"></span></div>
+      <section class="elements-panel editor-only" aria-labelledby="scene-owner">
+        <div class="panel-heading"><h2 id="scene-owner" data-i18n="elements.title"></h2><span id="element-count" class="muted"></span></div>
         <div id="element-list"></div>
       </section>
       <section class="canvas-column" data-i18n-aria-label="canvas.title">
         <div class="monitor-grid">
           <section class="monitor preview-monitor" data-i18n-aria-label="monitor.previewLabel">
-            <div class="monitor-heading editor-only"><h2><span class="monitor-dot"></span><span data-i18n="monitor.preview"></span></h2></div>
+            <div class="monitor-heading editor-only"><h2><span class="monitor-dot"></span><span data-i18n="monitor.preview"></span></h2><span id="scene-preview"></span></div>
             <div id="stage-host" class="stage-host">
               <div id="stage-viewport" class="stage-viewport"><div id="stage" class="stage"></div></div>
               <div id="viewer-highlight" class="screen-highlight viewer-only" aria-hidden="true" hidden></div>
@@ -46,19 +45,96 @@
             </div>
           </section>
           <section class="monitor program-monitor editor-only" data-i18n-aria-label="monitor.programLabel">
-            <div class="monitor-heading"><h2><span class="monitor-dot"></span><span data-i18n="monitor.program"></span></h2></div>
+            <div class="monitor-heading"><h2><span class="monitor-dot"></span><span data-i18n="monitor.program"></span></h2><span id="scene-program"></span></div>
             <div id="program-host" class="stage-host">
               <div id="program-viewport" class="stage-viewport"><div id="program-stage" class="stage"></div></div>
               <div id="program-highlight" class="screen-highlight" aria-hidden="true" hidden></div>
             </div>
           </section>
+          <div class="program-actions editor-only">
+            <button class="toggle-button" id="highlight-screen" type="button" disabled aria-pressed="false" data-i18n-title="highlight.description">
+              <span data-i18n="highlight.start"></span>
+              <span class="toggle-state" aria-hidden="true"></span>
+            </button>
+            <button class="toggle-button" id="scene-toggle-background" type="button" disabled aria-pressed="false">
+              <span data-i18n="scene.background"></span>
+              <span class="toggle-state" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
+        <section id="scenes" class="editor-only">
+          <div class="scene-bar">
+            <button id="scene-toggle" aria-expanded="true" aria-controls="scene-list"></button>
+            <span id="scene-time"></span>
+            <button id="scene-jump" disabled data-i18n="scene.jump"></button>
+            <button id="scene-back" disabled data-i18n="scene.previous"></button>
+            <button id="scene-go" aria-keyshortcuts="Alt+Enter" title="Alt + Enter" disabled data-i18n="scene.next"></button>
+          </div>
+          <div id="scene-list">
+            <div id="scene-track"></div>
+            <div id="scene-background" role="img" data-i18n-aria-label="scene.background"></div>
+            <div id="scene-actions">
+              <button id="scene-add" disabled data-i18n="scene.add"></button>
+              <button id="scene-duplicate" disabled data-i18n="scene.duplicate"></button>
+              <button id="scene-duplicate-last" disabled data-i18n="scene.duplicateLast"></button>
+            </div>
+          </div>
+          <input type="range" id="scene-scroll" min="0" max="1" value="0" disabled
+                 aria-controls="scene-list" data-i18n-aria-label="scene.title">
+        </section>
       </section>
       <aside class="properties editor-only" data-i18n-aria-label="properties.title">
         <h2 id="property-title" data-i18n="properties.title"></h2>
         <p id="selection-empty" class="empty-state" data-i18n="properties.selectionEmpty"></p>
         <fieldset id="property-fields" hidden>
           <div class="property-editor">
+            <details id="raffle-fields" class="file-controls" hidden open>
+              <summary data-i18n="raffle.settings"></summary>
+              <form id="raffle-form" data-i18n-aria-label="raffle.settings">
+                <button id="raffle-pick-file" type="button" data-i18n="raffle.chooseFile"></button>
+                <input id="raffle-file" type="file" accept=".csv,text/csv" hidden>
+                <p id="raffle-roster-summary" class="raffle-roster-summary" role="status" hidden></p>
+                <p id="raffle-config-status" class="muted" role="status" hidden></p>
+                <section id="raffle-review" class="raffle-review" aria-labelledby="raffle-roster-summary" hidden>
+                  <p id="raffle-duplicate-count" class="muted" hidden></p>
+                  <ol id="raffle-candidates" tabindex="0"></ol>
+                </section>
+                <div class="raffle-setting-row">
+                  <label for="raffle-winner-count" data-i18n="raffle.winnerCount"></label>
+                  <input id="raffle-winner-count" type="number" min="1" max="2147483647" step="1" value="1" required>
+                </div>
+                <p id="raffle-count-warning" class="raffle-count-warning" role="status" hidden></p>
+                <div class="raffle-setting-row">
+                  <label for="raffle-presentation" data-i18n="raffle.presentation"></label>
+                  <select id="raffle-presentation">
+                    <option value="shuffle" data-i18n="raffle.presentationShuffle"></option>
+                    <option value="shuffle-full" data-i18n="raffle.presentationFullShuffle"></option>
+                    <option value="countdown" data-i18n="raffle.presentationCountdown"></option>
+                  </select>
+                </div>
+                <div class="raffle-setting-row">
+                  <label for="raffle-duration" data-i18n="raffle.durationSeconds"></label>
+                  <select id="raffle-duration">
+                    <option>1</option>
+                    <option>2</option>
+                    <option selected>3</option>
+                    <option>4</option>
+                    <option>5</option>
+                    <option>6</option>
+                    <option>7</option>
+                    <option>8</option>
+                    <option>9</option>
+                    <option>10</option>
+                    <option>11</option>
+                    <option>12</option>
+                    <option>13</option>
+                    <option>14</option>
+                    <option>15</option>
+                  </select>
+                </div>
+                <p id="raffle-config-error" class="raffle-config-error" role="alert" hidden></p>
+              </form>
+            </details>
             <div id="image-fields" class="file-controls" hidden><button id="replace-image" type="button" data-i18n="image.replace"></button><input id="replacement-image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></div>
             <div id="script-file-fields" class="file-controls" hidden><button id="replace-script" type="button" data-i18n="script.replace"></button><input id="replacement-script-file" type="file" accept=".txt,text/plain" hidden></div>
             <div id="alarm-message-fields" hidden><label for="countdown-text" data-i18n="alarm.countdownMessage"></label><textarea id="countdown-text" rows="3" maxlength="4000"></textarea></div>
@@ -70,26 +146,112 @@
             </div>
             <div id="script-fields" hidden>
               <label for="script-speed"><span data-i18n="script.speed"></span> <output id="script-speed-value"></output></label>
-              <input id="script-speed" type="range" min="5" max="200" step="5" value="30">
+              <input id="script-speed" type="range" min="5" max="300" step="5" value="45">
               <div class="button-group script-controls"><button id="script-play" type="button" data-i18n="script.play"></button><button id="script-pause" type="button" data-i18n="script.pause"></button><button id="script-reset" type="button" data-i18n="script.reset"></button></div>
               <p id="script-status" class="muted" role="status"></p>
             </div>
-            <div id="type-fields">
-              <label id="auto-fit-field" class="auto-fit-field" for="auto-fit"><input id="auto-fit" type="checkbox"><span data-i18n="properties.autoFit"></span></label>
-              <div class="field-row"><label for="font-size" data-i18n="properties.fontSize"></label><input id="font-size" type="number" min="12" max="160"></div>
-              <div class="field-row"><label for="color" data-i18n="properties.color"></label><input id="color" type="color"></div>
-              <div class="field-row"><label for="align" data-i18n="properties.align"></label><select id="align"><option value="left" data-i18n="properties.alignLeft"></option><option value="center" data-i18n="properties.alignCenter"></option><option value="right" data-i18n="properties.alignRight"></option></select></div>
-            </div>
-            <h3 data-i18n="position.title"></h3>
-            <div class="position-grid">
-              <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
-              <label><span data-i18n="position.width"></span><input id="width" type="number" min="80" max="1280"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="48" max="720"></label>
-            </div>
-            <section id="clock-settings" aria-labelledby="clock-settings-title" hidden>
-              <h3 id="clock-settings-title" data-i18n="clock.displaySettings"></h3>
+            <details id="type-fields" open>
+              <summary data-i18n="properties.typography"></summary>
+              <div class="type-grid">
+                <label id="auto-fit-field" class="auto-fit-field" for="auto-fit"><input id="auto-fit" type="checkbox"><span data-i18n="properties.autoFit"></span></label>
+                <div class="field-row"><label for="font-size" data-i18n="properties.fontSize"></label><input id="font-size" type="number" min="12" max="240"></div>
+                <div class="field-row"><label for="color" data-i18n="properties.color"></label><input id="color" type="color"></div>
+                <div class="field-row"><label for="align" data-i18n="properties.align"></label><select id="align"><option value="left" data-i18n="properties.alignLeft"></option><option value="center" data-i18n="properties.alignCenter"></option><option value="right" data-i18n="properties.alignRight"></option></select></div>
+              </div>
+            </details>
+            <h3 id="raffle-result-title" data-i18n="raffle.results" hidden></h3>
+            <details id="element-position" open>
+              <summary data-i18n="layout.title"></summary>
+              <div class="position-grid">
+                <label><span data-i18n="position.x"></span><input id="x" type="number" min="0" max="1200"></label><label><span data-i18n="position.y"></span><input id="y" type="number" min="0" max="672"></label>
+                <label><span data-i18n="position.width"></span><input id="width" type="number" min="120"></label><label><span data-i18n="position.height"></span><input id="height" type="number" min="72"></label>
+              </div>
+              <div class="position-grid padding-grid">
+                <label><span data-i18n="padding.top"></span><input id="element-padding-top" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.bottom"></span><input id="element-padding-bottom" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.left"></span><input id="element-padding-left" type="number" min="0" max="2147483647" required></label>
+                <label><span data-i18n="padding.right"></span><input id="element-padding-right" type="number" min="0" max="2147483647" required></label>
+              </div>
+            </details>
+            <details id="element-appearance">
+              <summary data-i18n="appearance.title"></summary>
+              <div class="appearance-grid">
+                <div class="field-row">
+                  <label for="element-background-mode" data-i18n="properties.backgroundColor"></label>
+                  <div class="appearance-controls">
+                    <select id="element-background-mode">
+                      <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                      <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                    </select>
+                    <input id="element-background-color" type="color" value="#333333" data-i18n-aria-label="properties.backgroundColor" hidden>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label for="element-border-mode" data-i18n="properties.border"></label>
+                  <div class="appearance-controls">
+                    <select id="element-border-mode">
+                      <option value="none" data-i18n="properties.borderNone"></option>
+                      <option value="custom" data-i18n="properties.borderCustom"></option>
+                    </select>
+                    <input id="element-border-color" type="color" data-i18n-aria-label="properties.borderColor" hidden>
+                  </div>
+                </div>
+                <div class="field-row" hidden>
+                  <label for="element-border-width" data-i18n="properties.borderWidth"></label>
+                  <input id="element-border-width" type="number" min="1" max="100" required>
+                </div>
+              </div>
+            </details>
+            <section id="raffle-button-settings" aria-labelledby="raffle-button-title" hidden>
+              <h3 id="raffle-button-title" data-i18n="raffle.buttonTitle"></h3>
+              <details id="raffle-button-position">
+                <summary data-i18n="layout.title"></summary>
+                <div class="position-grid">
+                  <label><span data-i18n="position.x"></span><input id="raffle-button-x" type="number" min="0"></label><label><span data-i18n="position.y"></span><input id="raffle-button-y" type="number" min="0"></label>
+                  <label><span data-i18n="position.width"></span><input id="raffle-button-width" type="number" min="120"></label><label><span data-i18n="position.height"></span><input id="raffle-button-height" type="number" min="72"></label>
+                </div>
+                <div class="position-grid padding-grid">
+                  <label><span data-i18n="padding.top"></span><input id="raffle-button-padding-top" type="number" min="0" max="2147483647" required></label>
+                  <label><span data-i18n="padding.bottom"></span><input id="raffle-button-padding-bottom" type="number" min="0" max="2147483647" required></label>
+                  <label><span data-i18n="padding.left"></span><input id="raffle-button-padding-left" type="number" min="0" max="2147483647" required></label>
+                  <label><span data-i18n="padding.right"></span><input id="raffle-button-padding-right" type="number" min="0" max="2147483647" required></label>
+                </div>
+              </details>
+              <details id="raffle-button-appearance">
+                <summary data-i18n="appearance.title"></summary>
+                <div class="appearance-grid">
+                  <div class="field-row">
+                    <label for="raffle-button-background-mode" data-i18n="properties.backgroundColor"></label>
+                    <div class="appearance-controls">
+                      <select id="raffle-button-background-mode">
+                        <option value="transparent" data-i18n="properties.backgroundTransparent"></option>
+                        <option value="custom" data-i18n="properties.backgroundCustom"></option>
+                      </select>
+                      <input id="raffle-button-background-color" type="color" value="#333333" data-i18n-aria-label="raffle.buttonBackgroundColor" hidden>
+                    </div>
+                  </div>
+                  <div class="field-row">
+                    <label for="raffle-button-border-mode" data-i18n="properties.border"></label>
+                    <div class="appearance-controls">
+                      <select id="raffle-button-border-mode">
+                        <option value="none" data-i18n="properties.borderNone"></option>
+                        <option value="custom" data-i18n="properties.borderCustom"></option>
+                      </select>
+                      <input id="raffle-button-border-color" type="color" data-i18n-aria-label="properties.borderColor" hidden>
+                    </div>
+                  </div>
+                  <div class="field-row" hidden>
+                    <label for="raffle-button-border-width" data-i18n="properties.borderWidth"></label>
+                    <input id="raffle-button-border-width" type="number" min="1" max="100" required>
+                  </div>
+                </div>
+              </details>
+            </section>
+            <details id="clock-settings" hidden open>
+              <summary data-i18n="clock.displaySettings"></summary>
               <label for="clock-hour-format"><span data-i18n="clock.hourFormat"></span><select id="clock-hour-format"><option value="24" data-i18n="clock.hour24"></option><option value="12" data-i18n="clock.hour12"></option></select></label>
               <label for="clock-show-seconds"><span data-i18n="clock.precision"></span><select id="clock-show-seconds"><option value="true" data-i18n="clock.withSeconds"></option><option value="false" data-i18n="clock.withoutSeconds"></option></select></label>
-            </section>
+            </details>
             <div class="delete-actions"><button id="delete-element" class="danger" type="button" data-i18n="delete.button"></button></div>
           </div>
           <section class="display-panel" aria-labelledby="display-heading">
@@ -101,7 +263,12 @@
                 <div class="schedule-status"><p id="display-status" class="muted"></p><button id="cancel-display" type="button" hidden data-i18n="display.cancelSchedule"></button></div>
               </div>
             </div>
-            <div class="visibility-actions"><button id="toggle-visibility" type="button" aria-pressed="false" aria-describedby="display-state" data-i18n="display.show"></button></div>
+            <div class="visibility-actions">
+              <button class="toggle-button" id="toggle-visibility" type="button" aria-pressed="false" aria-describedby="display-state">
+                <span id="visibility-label"></span>
+                <span class="toggle-state" aria-hidden="true"></span>
+              </button>
+            </div>
           </section>
         </fieldset>
       </aside>
@@ -121,8 +288,14 @@
       <section class="settings-section editor-only" aria-labelledby="canvas-settings-title">
         <h3 id="canvas-settings-title" data-i18n="settings.canvas"></h3>
         <div class="canvas-settings">
-          <div class="settings-field"><label for="aspect-ratio" data-i18n="canvas.ratio"></label><select id="aspect-ratio" disabled><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="3:4" data-i18n="canvas.ratioPortrait34"></option><option value="9:16" data-i18n="canvas.ratioPortrait916"></option></select></div>
+          <div class="settings-field"><label for="aspect-ratio" data-i18n="canvas.ratio"></label><select id="aspect-ratio" disabled><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="custom" data-i18n="canvas.custom"></option></select></div>
           <div class="settings-field"><label for="background-color" data-i18n="canvas.background"></label><input id="background-color" type="color" value="#000000" disabled></div>
+          <form id="custom-ratio" hidden novalidate>
+            <label><span data-i18n="canvas.horizontal"></span><input id="ratio-x" type="number" min="1" max="9999" required></label>
+            <span aria-hidden="true">:</span>
+            <label><span data-i18n="canvas.vertical"></span><input id="ratio-y" type="number" min="1" max="9999" required></label>
+            <button id="apply-ratio" type="submit" data-i18n="canvas.apply"></button>
+          </form>
         </div>
       </section>
       <section class="settings-section editor-only" aria-labelledby="settings-files-title">
@@ -153,6 +326,45 @@
       </div>
     </div>
     <form method="dialog" class="about-actions"><button type="submit" autofocus data-i18n="about.close"></button></form>
+  </dialog>
+  <dialog id="scene-dialog" class="about-dialog" aria-labelledby="scene-label">
+    <form id="scene-form">
+      <label><span id="scene-label" data-i18n="scene.name"></span><input id="scene-name" required maxlength="60" pattern=".*\S.*" autofocus></label>
+      <strong id="scene-route"></strong>
+      <div class="scene-fields">
+        <label><span data-i18n="scene.mode"></span>
+          <select id="scene-mode">
+            <option value="manual" data-i18n="scene.manual"></option>
+            <option value="delay" data-i18n="scene.delay"></option>
+            <option value="time" data-i18n="scene.time"></option>
+          </select>
+        </label>
+        <div>
+          <input id="scene-delay" type="number" min="1" max="86400" required data-i18n-aria-label="scene.delay">
+          <input id="scene-at" type="time" step="1" required data-i18n-aria-label="scene.time">
+        </div>
+        <label><span data-i18n="scene.effect"></span>
+          <select id="scene-effect"><option>Cut</option><option>Fade</option></select>
+        </label>
+        <label id="scene-duration"><span data-i18n="scene.duration"></span>
+          <input id="scene-fade" type="number" min="0.1" max="5" step="0.1" required>
+        </label>
+      </div>
+      <div class="scene-tools">
+        <button type="button" id="scene-copy" data-i18n="scene.copy"></button>
+        <button type="button" id="scene-delete" data-i18n="scene.remove"></button>
+        <button type="button" id="scene-cancel" data-i18n="scene.cancel"></button>
+        <button id="scene-save" data-i18n="scene.save"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="scene-advance-dialog" class="about-dialog" aria-labelledby="scene-advance-title" aria-describedby="scene-advance-detail">
+    <h3 id="scene-advance-title" data-i18n="scene.stopQuestion"></h3>
+    <p id="scene-advance-detail" data-i18n="scene.stopDetail"></p>
+    <div class="about-actions scene-tools">
+      <button type="button" id="scene-stop" autofocus data-i18n="scene.stop"></button>
+      <button type="button" id="scene-resume" data-i18n="scene.resume"></button>
+    </div>
   </dialog>
 </body>
 </html>

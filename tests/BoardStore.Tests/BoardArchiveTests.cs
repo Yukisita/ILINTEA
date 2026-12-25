@@ -18,15 +18,15 @@ internal static class BoardArchiveTests
             source.Update(text.Id, new(45, 90, 500, 150, "保存\n\"text\" 🌟", 80, "#abcdef", "center", true));
             var time = source.Add("clock")!;
             source.Update(time.Id, new(null, null, null, null, null, null, null, null, null,
-                ClockHourFormat: 12, ClockShowSeconds: false));
+                ClockHourFormat: 12, ClockShowSeconds: false, BackgroundColor: "#2468ac"));
             var image = source.Add("image", new(ImageFixtures.Png, "image/png"))!;
             source.ReplaceImage(image.Id, new(ImageFixtures.Jpeg, "image/jpeg"));
             source.Update(image.Id, new(source.Snapshot().Canvas.Width - 135.1,
                 source.Snapshot().Canvas.Height - 320.1, 135.1, 320.1, null, null, null, null, null));
             var script = source.Add("script", text: "原稿\nline 2")!;
             source.ControlScript(script.Id, new("speed", 75));
-            source.ControlScript(script.Id, new("play", null));
             source.ScheduleDisplay(script.Id, 10);
+            source.ControlScript(script.Id, new("play", null));
             var alarm = source.Add("alarm", text: "終了 🌟", countdownText: "カウント中\nremaining")!;
             source.ScheduleAlarm(alarm.Id, new(clock.Now.AddSeconds(1)));
             clock.Now += TimeSpan.FromSeconds(2);
@@ -172,7 +172,7 @@ internal static class BoardArchiveTests
             Equal<ScreenHighlight?>(null, target.Snapshot().Highlight);
         });
 
-        // A fixed fixture protects the current contract independently of the exporter.
+        // A fixed fixture protects the legacy contract independently of the exporter.
         const string currentManifest = """
             {
               "format": "ILINTEA", "version": 1,
@@ -183,7 +183,7 @@ internal static class BoardArchiveTests
               }]
             }
             """;
-        await Run("Current settings files use defaults for omitted optional fields", async () =>
+        await Run("Existing settings retain their original values for omitted optional fields", async () =>
         {
             var target = new BoardStore();
             using var archive = new MemoryStream(CreateArchive(currentManifest));
@@ -192,10 +192,215 @@ internal static class BoardArchiveTests
             var element = restored.Elements.Single();
             Equal("", element.Text);
             Equal(64, element.FontSize);
+            Equal(10, element.X);
+            Equal(20, element.Y);
+            Equal(200, element.Width);
+            Equal(100, element.Height);
             Assert(!element.AutoFit, "Legacy settings enabled auto-fit");
             Equal("#ffffff", element.Color);
+            Equal("transparent", element.BackgroundColor);
             Equal("left", element.Align);
             Assert(!element.Visible && element.CountdownText == "", "Optional fields lost their defaults");
+        });
+
+        await Run("Portrait layouts retain saved values and custom ratios survive re-export", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["canvas"]!["aspectRatio"] = "9:16";
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["padding"] = JsonNode.Parse("""{"top":1,"bottom":2,"left":3,"right":4}""");
+            saved["border"] = JsonNode.Parse("""{"enabled":true,"color":"#123456","width":100}""");
+            saved["raffleButton"] = JsonNode.Parse("""{"x":640,"y":1232,"width":80,"height":48}""");
+            var board = new BoardStore();
+            using var legacy = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var restored = await BoardArchive.RestoreAsync(legacy, board);
+            Equal(1080, restored.Canvas.Width);
+            Equal(1920, restored.Canvas.Height);
+            var element = restored.Elements.Single();
+            Equal(new PaddingSettings(1, 2, 3, 4), element.Padding);
+            Equal(100, element.Border.Width);
+            Equal(640, element.RaffleButton!.X);
+            Equal(1232, element.RaffleButton.Y);
+            Equal(120, element.RaffleButton.Width);
+            Equal(72, element.RaffleButton.Height);
+            board.UpdateCanvas(new("3440:1440", null));
+            var expected = board.Snapshot().Elements.Single();
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var reloaded = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("3440:1440", reloaded.Canvas.AspectRatio);
+            var actual = reloaded.Elements.Single();
+            Equal(expected with { Id = actual.Id }, actual);
+        });
+
+        await Run("An element background can return to transparent without changing its text color", async () =>
+        {
+            var board = new BoardStore();
+            var alarm = board.Add("alarm")!;
+            Equal("#ffffff", alarm.Color);
+            Equal("transparent", alarm.BackgroundColor);
+            var colored = board.Update(alarm.Id, new(null, null, null, null, null, null, "#332701", null, null,
+                BackgroundColor: "#fff3cd"))!;
+            Equal("#fff3cd", colored.BackgroundColor);
+            var transparent = board.Update(alarm.Id, new(null, null, null, null, null, null, null, null, null,
+                BackgroundColor: "transparent"))!;
+            Equal("transparent", transparent.BackgroundColor);
+            Equal("#332701", transparent.Color);
+        });
+
+        await Run("Invalid element background colors are rejected on import", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
+        await Run("Raffle archives preserve presentation and duration and accept omitted settings", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var old = await BoardArchive.RestoreAsync(oldArchive, board);
+            Equal<string?>(null, old.Elements.Single().RafflePresentation);
+            Equal<int?>(null, old.Elements.Single().RaffleDurationSeconds);
+
+            saved["rafflePresentation"] = "countdown";
+            using var countdownArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            await BoardArchive.RestoreAsync(countdownArchive, board);
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("countdown", restored.Elements.Single().RafflePresentation);
+            Equal<RaffleSnapshot?>(null, restored.Elements.Single().Raffle);
+            Equal<int?>(null, restored.Elements.Single().RaffleDurationSeconds);
+
+            foreach (var seconds in new[] { 1, 15 })
+            {
+                var presentation = seconds == 1 ? "countdown" : "shuffle-full";
+                saved["rafflePresentation"] = presentation;
+                saved["raffleDurationSeconds"] = seconds;
+                using var configured = new MemoryStream(CreateArchive(json.ToJsonString()));
+                await BoardArchive.RestoreAsync(configured, board);
+                using var roundTrip = new MemoryStream(await SaveAsync(board));
+                restored = await BoardArchive.RestoreAsync(roundTrip, new BoardStore());
+                Equal(presentation, restored.Elements.Single().RafflePresentation);
+                Equal<int?>(seconds, restored.Elements.Single().RaffleDurationSeconds);
+            }
+
+            foreach (var seconds in new[] { 0, 16 })
+            {
+                saved["raffleDurationSeconds"] = seconds;
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
+        await Run("Borders default by kind and survive edits, scaling and archive restore", async () =>
+        {
+            foreach (var kind in new[] { "text", "clock", "image", "script", "raffle", "alarm" })
+            {
+                var expected = kind == "alarm" ? new BorderSettings(true, "#ffc107", 6) : new(false, "#ffffff", 3);
+                Equal(expected, new BoardStore().Add(kind)!.Border);
+                var legacy = JsonNode.Parse(currentManifest)!;
+                legacy["elements"]![0]!["kind"] = kind;
+                var id = Guid.Parse(legacy["elements"]![0]!["id"]!.GetValue<string>());
+                if (kind == "script") legacy["elements"]![0]!["scriptFile"] = $"scripts/{id:N}.txt";
+                var manifest = legacy.ToJsonString();
+                using var stream = new MemoryStream(kind switch
+                {
+                    "image" => CreateArchive(manifest, $"images/{id:N}", ImageFixtures.Png),
+                    "script" => CreateArchive(manifest, $"scripts/{id:N}.txt", "test"u8.ToArray()),
+                    _ => CreateArchive(manifest)
+                });
+                Equal(expected, (await BoardArchive.RestoreAsync(stream, new BoardStore())).Elements.Single().Border);
+            }
+
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new BorderSettings(true, "#ffffff", 2), raffle.RaffleButton!.Border);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Border: new(false, "#123456", 100), RaffleButtonBorder: new(true, "#abcdef", 1));
+            Assert(patch.IsValid(), "Valid border rejected");
+            var updated = board.Update(raffle.Id, patch)!;
+            Equal(raffle with { Border = patch.Border!, RaffleButton = raffle.RaffleButton with { Border = patch.RaffleButtonBorder! } }, updated);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Border, restored.Border);
+            Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
+        });
+
+        await Run("Element and button padding are independent and survive archive restore", async () =>
+        {
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new PaddingSettings(0, 0, 0, 0), raffle.Padding);
+            Equal(raffle.Padding, raffle.RaffleButton!.Padding);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Padding: new(10, 20, 30, 40), RaffleButtonPadding: new(4, 3, 2, 1));
+            Assert(patch.IsValid(), "Valid padding rejected");
+            board.Update(raffle.Id, patch);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Padding, restored.Padding);
+            Equal(patch.RaffleButtonPadding, restored.RaffleButton!.Padding);
+
+            var invalid = new PaddingSettings(0, 0, 0, -1);
+            Assert(!(patch with { Padding = invalid }).IsValid() && !(patch with { RaffleButtonPadding = invalid }).IsValid(),
+                "Invalid padding accepted");
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["padding"] = System.Text.Json.JsonSerializer.SerializeToNode(invalid);
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
+        await Run("Invalid borders are rejected in patches and archives", async () =>
+        {
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+            foreach (var border in new BorderSettings[] { new(true, "red", 2), new(false, "#112233", 0), new(true, "#112233", 101) })
+            {
+                Assert(!(patch with { Border = border }).IsValid() && !(patch with { RaffleButtonBorder = border }).IsValid(),
+                    "Invalid border accepted");
+                var json = JsonNode.Parse(currentManifest)!;
+                json["elements"]![0]!["border"] = System.Text.Json.JsonSerializer.SerializeToNode(border);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
+        await Run("Raffle button backgrounds are independent and survive layout changes and archives", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["backgroundColor"] = "#123456";
+            saved["raffleButton"] = JsonNode.Parse("""{"x":1000,"y":250,"width":232,"height":112}""");
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var original = (await BoardArchive.RestoreAsync(oldArchive, board)).Elements.Single();
+            Equal("transparent", original.RaffleButton!.BackgroundColor);
+            Equal(new BorderSettings(true, "#ffffff", 1), original.RaffleButton.Border);
+
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "#987654"));
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonX: 900));
+            board.UpdateCanvas(new("9:16", null));
+            var expectedButton = board.Snapshot().Elements.Single().RaffleButton!;
+            Equal("#987654", expectedButton.BackgroundColor);
+
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(exported, new BoardStore())).Elements.Single();
+            Equal(expectedButton, restored.RaffleButton!);
+            Equal("#123456", restored.BackgroundColor);
+
+            var clear = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "transparent");
+            Assert(clear.IsValid() && !(clear with { RaffleButtonBackgroundColor = "red" }).IsValid(),
+                "Button background patch validation did not match element backgrounds");
+            Equal("transparent", board.Update(original.Id, clear)!.RaffleButton!.BackgroundColor);
+
+            saved["raffleButton"]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
         });
 
         await Run("Legacy text, clocks and alarms retain manual sizing when auto-fit is omitted", async () =>
@@ -464,7 +669,7 @@ internal static class BoardArchiveTests
                 json => json["elements"]![0]!["width"] = -1,
                 json => json["elements"]![0]!["x"] = 9000,
                 json => json["elements"]![0]!["color"] = "#123456\n",
-                json => json["elements"]![0]!["scriptSpeed"] = 201,
+                json => json["elements"]![0]!["scriptSpeed"] = 301,
                 json => json["elements"]![0]!["clockHourFormat"] = 13,
                 json => json["elements"]![0]!["clockShowSeconds"] = "false"
             ];

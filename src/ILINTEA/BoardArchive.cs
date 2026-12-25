@@ -14,7 +14,12 @@ internal sealed record SavedElement(Guid Id, string Kind, double X, double Y, do
     string CountdownText = "", double ScriptSpeed = 30,
     int ClockHourFormat = 24, bool ClockShowSeconds = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ScriptFile = null,
-    bool AutoFit = false);
+    bool AutoFit = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RaffleButtonLayout? RaffleButton = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null,
+    string? BackgroundColor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RaffleDurationSeconds = null,
+    BorderSettings? Border = null, PaddingSettings? Padding = null);
 internal sealed record BoardBackupState(CanvasSettings Canvas, Element[] Elements, Dictionary<Guid, ImageData> Images);
 
 public sealed class BoardArchiveException(string errorKey) : Exception(errorKey)
@@ -34,6 +39,23 @@ public static class BoardArchive
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    // 既存の設定ファイルで許可されていた最小寸法も受け付ける。
+    private static bool FitsCanvas(double x, double y, double width, double height, CanvasSettings canvas) =>
+        width >= 80 && height >= 48 && x >= 0 && y >= 0 && x <= canvas.Width - width && y <= canvas.Height - height;
+
+    private static RaffleButtonLayout? ReadRaffleButton(SavedElement element, CanvasSettings canvas)
+    {
+        if (element.RaffleButton is not { } button)
+            return element.Kind == "raffle"
+                ? RaffleButtonLayout.Default.Scale(canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight) : null;
+        if (element.Kind != "raffle" || !FitsCanvas(button.X, button.Y, button.Width, button.Height, canvas) ||
+            button.Padding is null || !button.Padding.IsValid() ||
+            button.Border is null || !button.Border.IsValid() ||
+            button.BackgroundColor is null || !PatchValidation.IsBackgroundColorValid(button.BackgroundColor))
+            throw new BoardArchiveException("errors.settingsFileFormat");
+        return button;
+    }
+
     public static async Task WriteAsync(Stream destination, BoardStore board, CancellationToken cancellationToken = default)
     {
         var backup = board.CaptureBackup();
@@ -42,9 +64,10 @@ public static class BoardArchive
             backup.Elements.Select(element => new SavedElement(element.Id, element.Kind,
                 element.X, element.Y, element.Width, element.Height, element.Kind == "script" ? null : element.Text, element.FontSize,
                 element.Color, element.Align, element.Visible,
-                element.CountdownText, element.Playback?.Speed ?? 30,
+                element.CountdownText, element.Playback?.Speed ?? 45,
                 element.ClockHourFormat, element.ClockShowSeconds,
-                element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit)).ToArray());
+                element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
+                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border, element.Padding)).ToArray());
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         await using (var manifest = archive.CreateEntry(ManifestName, CompressionLevel.Optimal).Open())
             await JsonSerializer.SerializeAsync(manifest, configuration, Json, cancellationToken);
@@ -211,18 +234,21 @@ public static class BoardArchive
         foreach (var saved in configuration.Elements)
         {
             if (saved is null || saved.Id == Guid.Empty || !ids.Add(saved.Id)
-                || saved.Kind is not ("text" or "clock" or "image" or "script" or "alarm")
+                || saved.Kind is not ("text" or "clock" or "image" or "script" or "alarm" or "raffle")
+                || (saved.RafflePresentation is not null &&
+                    (saved.Kind != "raffle" || saved.RafflePresentation is not (Raffle.Countdown or Raffle.FullShuffle)))
+                || (saved.RaffleDurationSeconds is { } seconds &&
+                    (saved.Kind != "raffle" || !Raffle.IsDurationValid(seconds)))
                 || saved.CountdownText is null || saved.Color is null || saved.Align is null
                 || (saved.Kind == "script"
                     ? saved.ScriptFile != ScriptName(saved.Id) || !string.IsNullOrEmpty(saved.Text)
                     : saved.ScriptFile is not null || saved.Text is null)
                 || !new ElementPatch(saved.X, saved.Y, saved.Width, saved.Height, saved.Text,
                     saved.FontSize, saved.Color, saved.Align, saved.Visible, saved.CountdownText,
-                    saved.ClockHourFormat, saved.ClockShowSeconds).IsValid()
-                || saved.Width < 80 || saved.Height < 48 || saved.X < 0 || saved.Y < 0
-                || saved.Width > canvas.Width || saved.Height > canvas.Height
-                || saved.X > canvas.Width - saved.Width || saved.Y > canvas.Height - saved.Height
-                || !double.IsFinite(saved.ScriptSpeed) || saved.ScriptSpeed is < 5 or > 200)
+                    saved.ClockHourFormat, saved.ClockShowSeconds, BackgroundColor: saved.BackgroundColor,
+                    Border: saved.Border, Padding: saved.Padding).IsValid()
+                || !FitsCanvas(saved.X, saved.Y, saved.Width, saved.Height, canvas)
+                || !double.IsFinite(saved.ScriptSpeed) || saved.ScriptSpeed is < 5 or > 300)
                 throw new BoardArchiveException("errors.settingsFileFormat");
             var text = saved.ScriptFile is not null
                 ? await ReadScriptAsync(archive, saved.ScriptFile, cancellationToken) : saved.Text!;
@@ -231,7 +257,15 @@ public static class BoardArchive
                 saved.Kind == "script" ? new(Speed: saved.ScriptSpeed) : null,
                 CountdownText: saved.CountdownText,
                 ClockHourFormat: saved.ClockHourFormat, ClockShowSeconds: saved.ClockShowSeconds,
-                AutoFit: saved.Kind is "text" or "clock" or "alarm" && saved.AutoFit));
+                AutoFit: saved.Kind is "text" or "clock" or "alarm" or "raffle" && saved.AutoFit,
+                RaffleButton: ReadRaffleButton(saved, canvas),
+                RafflePresentation: saved.RafflePresentation,
+                BackgroundColor: saved.BackgroundColor ?? "transparent",
+                RaffleDurationSeconds: saved.RaffleDurationSeconds)
+                {
+                    Border = saved.Border ?? BorderSettings.ForElement(saved.Kind),
+                    Padding = saved.Padding ?? new(0, 0, 0, 0)
+                });
             if (saved.Kind != "image") continue;
             var entry = SingleEntry(archive, ImageName(saved.Id));
             if (entry.Length is <= 0 or > UploadLimits.MaxFileBytes)

@@ -1,12 +1,13 @@
 import { clockFitSamples } from './clock-format.js?v=20261109-auto-fit';
 
-export const minimumFontSize = 12;
-const preferredAlarmGap = 12;
+export const minimumFontSize = 18;
+const minimumRaffleResultFontSize = 12;
+const preferredAlarmGap = 18;
 let textMetricsContext;
 
 // Search integer CSS pixels; the manual font-size limit does not apply here.
-export function fittedFontSize(maximum, fits) {
-    let low = minimumFontSize;
+export function fittedFontSize(maximum, fits, minimum = minimumFontSize) {
+    let low = minimum;
     let high = Math.max(low, Math.ceil(maximum));
     while (low < high) {
         const middle = Math.ceil((low + high) / 2);
@@ -29,8 +30,8 @@ export function createAutoFitter() {
     let cache = new WeakMap();
     return {
         clear() { cache = new WeakMap(); },
-        fit(node, element, { locale, alarm } = {}) {
-            const supported = ['text', 'clock', 'alarm'].includes(element.kind);
+        fit(node, element, { locale, alarm, raffle } = {}) {
+            const supported = ['text', 'clock', 'alarm', 'raffle'].includes(element.kind);
             const enabled = element.autoFit === true && supported;
             node.classList.toggle('auto-fit', enabled);
             if (!supported) {
@@ -39,30 +40,34 @@ export function createAutoFitter() {
                 return;
             }
             const timer = alarm ? alarmFitSample(element, alarm) : '';
-            const key = JSON.stringify([element.kind, element.width, element.height, element.align, locale, enabled,
+            const key = JSON.stringify([element.kind, element.width, element.height, element.padding, element.align, locale, enabled,
                 enabled ? null : element.fontSize,
-                element.kind === 'text' ? element.text : null,
-                element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer]);
+                element.kind === 'text' || raffle ? element.text : null,
+                element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
+                raffle?.samples?.length ? raffle.rosterId : null, raffle?.samples?.length, raffle?.winnerCount, raffle?.fullShuffle,
+                raffle?.hintRanges, raffle?.revealed]);
             let result = cache.get(node);
             if (result?.key !== key) {
                 result = { key, ...(enabled || element.kind === 'text'
-                    ? measureLayout(node, element, locale, alarm, timer, enabled)
+                    ? measureLayout(node, element, locale, alarm, timer, enabled, raffle)
                     : { size: element.fontSize, offset: 0 }) };
                 cache.set(node, result);
             }
             node.style.fontSize = `${result.size}px`;
+            node.classList.toggle('raffle-result-scroll', result.scroll === true);
             if (element.kind === 'text') node.firstElementChild.firstElementChild.style.transform = `translateY(${result.offset}px)`;
         }
     };
 }
 
-function measureLayout(node, element, locale, alarm, timer, automatic) {
+function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     if (element.kind === 'text' && element.text === '') return { size: automatic ? minimumFontSize : element.fontSize, offset: 0 };
     // Measure outside the scaled stage, including when the real element is hidden.
     const probe = document.createElement('div');
     probe.className = `element element-${element.kind} auto-fit auto-fit-measure`;
     probe.style.width = `${element.width}px`;
     probe.style.height = `${element.height}px`;
+    probe.style.padding = node.style.padding;
     probe.style.textAlign = element.align;
     probe.style.fontFamily = getComputedStyle(node).fontFamily;
     probe.setAttribute('aria-hidden', 'true');
@@ -74,6 +79,10 @@ function measureLayout(node, element, locale, alarm, timer, automatic) {
     content.style.overflow = 'visible';
     const textBody = element.kind === 'text' ? content.firstElementChild : null;
     if (textBody) textBody.style.transform = 'none';
+    // Reserve space for the widest entries while shuffling; otherwise measure the actual markup.
+    if (raffle?.samples?.length) {
+        content.firstElementChild.textContent = raffleFitText(raffle, probe.style.fontFamily);
+    }
     probe.append(content);
     if (alarm) {
         content.firstElementChild.textContent = timer;
@@ -117,13 +126,43 @@ function measureLayout(node, element, locale, alarm, timer, automatic) {
             });
         };
         // Every nonempty line has a line-height of at least 1 in these element styles.
-        const size = automatic ? fittedFontSize(element.height, fits) : element.fontSize;
+        const minimum = raffle?.revealed ? minimumRaffleResultFontSize : raffle ? 1 : minimumFontSize;
+        if (automatic && raffle?.revealed && !fits(minimum)) {
+            return { size: minimum, offset: 0, scroll: true };
+        }
+        const size = automatic ? fittedFontSize(element.height, fits, minimum) : element.fontSize;
         probe.style.fontSize = `${size}px`;
         const offset = textBody && textBody.getBoundingClientRect().height <= height ? glyphCenterOffset(textBody) : 0;
         return { size, offset };
     } finally {
         probe.remove();
     }
+}
+
+function raffleFitText({ samples, fullShuffle, winnerCount }, fontFamily) {
+    // A full-name frame uses each roster row at most once, so the measuring text can stay within roster size.
+    if (fullShuffle && winnerCount >= samples.length) return samples.join('\n');
+
+    const context = textMetricsContext ??= document.createElement('canvas').getContext('2d');
+    if (context) context.font = `100px ${fontFamily}`;
+    const widthOf = sample => context ? context.measureText(sample).width : sample.length;
+    if (fullShuffle) {
+        return samples.map(name => ({ name, width: widthOf(name) }))
+            .sort((a, b) => b.width - a.width)
+            .slice(0, winnerCount)
+            .map(({ name }) => name)
+            .join('\n');
+    }
+
+    let widest = samples[0], maximum = 0;
+    for (const sample of samples) {
+        const width = widthOf(sample);
+        if (width > maximum) {
+            widest = sample;
+            maximum = width;
+        }
+    }
+    return Array(winnerCount).fill(widest).join('\n');
 }
 
 function glyphCenterOffset(body) {

@@ -73,7 +73,7 @@ app.UseWebSockets(new WebSocketOptions
 app.MapGet("/LICENSE", () => Results.File(
     Path.Combine(app.Environment.ContentRootPath, "LICENSE"), "text/plain; charset=utf-8"));
 app.MapGet("/THIRD-PARTY-NOTICES.txt", () => Results.File(
-    Path.Combine(app.Environment.ContentRootPath, "THIRD-PARTY-NOTICES.txt"), "text/plain; charset=utf-8"));
+    Path.Combine(app.Environment.ContentRootPath, "licenses", "THIRD-PARTY-NOTICES.txt"), "text/plain; charset=utf-8"));
 foreach (var noticeFile in new[] { "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "ADDITIONAL-NOTICES.txt" })
 {
     app.MapGet($"/licenses/SkiaSharp/{noticeFile}", () => Results.File(
@@ -82,6 +82,24 @@ foreach (var noticeFile in new[] { "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "AD
 
 app.MapGet("/api/app-info", () => new { version });
 app.MapGet("/api/board", (BoardStore board) => board.Snapshot());
+app.MapPost("/api/scenes", (SceneCommand command, BoardStore board) =>
+    board.ControlScenes(command) is { } snapshot ? Results.Ok(snapshot) : Results.Conflict());
+var raffleRoutes = app.MapGroup("/api/raffle/{elementId:guid}");
+raffleRoutes.MapPut("/roster", ImportRaffleRoster);
+raffleRoutes.MapGet("/roster-file", ReviewRaffleRoster);
+raffleRoutes.MapPut("/winner-count", (BoardStore board, Guid elementId, int winnerCount,
+    Guid expectedId, bool confirmVisible = false) =>
+    RaffleResult(board.ConfigureRaffle(elementId, expectedId, null, winnerCount, confirmVisible)));
+raffleRoutes.MapPut("/presentation", (BoardStore board, Guid elementId, string presentation, Guid? expectedId) =>
+    presentation is "shuffle" or Raffle.FullShuffle or Raffle.Countdown
+        ? RaffleResult(board.ConfigureRafflePresentation(elementId, expectedId, presentation: presentation))
+        : Results.BadRequest(I18n.Error("raffle.invalidPresentation")));
+raffleRoutes.MapPut("/duration", (BoardStore board, Guid elementId, int seconds, Guid? expectedId) =>
+    Raffle.IsDurationValid(seconds)
+        ? RaffleResult(board.ConfigureRafflePresentation(elementId, expectedId, durationSeconds: seconds))
+        : Results.BadRequest(I18n.Error("raffle.invalidDuration")));
+raffleRoutes.MapPost("/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
+    RaffleResult(board.ControlRaffle(elementId, id, action)));
 app.MapPost("/api/highlight", (BoardStore board) => board.HighlightScreen());
 app.MapDelete("/api/highlight/{id:guid}", (Guid id, BoardStore board) =>
 {
@@ -178,14 +196,14 @@ app.Map("/api/events", async (HttpContext context, BoardStore board) =>
 
 app.MapPost("/api/elements", (CreateElement request, BoardStore board) =>
 {
-    if (request.Kind is not ("text" or "clock" or "script" or "alarm"))
+    if (request.Kind is not ("text" or "clock" or "script" or "alarm" or "raffle"))
         return Results.BadRequest(I18n.Error("errors.elementKind"));
     if (request.Kind == "script" && (string.IsNullOrWhiteSpace(request.Text) || !UploadLimits.TextFits(request.Text)))
         return Results.BadRequest(I18n.Error("errors.scriptContent"));
     if ((request.Text is not null && !UploadLimits.TextFits(request.Text)) ||
         (request.CountdownText is not null && !UploadLimits.TextFits(request.CountdownText)))
         return Results.BadRequest(I18n.Error("errors.settings"));
-    var element = board.Add(request.Kind, text: request.Text, countdownText: request.CountdownText);
+    var element = board.Add(request.Kind, text: request.Text, countdownText: request.CountdownText, sceneId: request.SceneId);
     return element is null ? Results.BadRequest(I18n.Error("errors.elementLimit")) : Results.Ok(element);
 });
 
@@ -200,13 +218,16 @@ app.MapPost("/api/elements/{id:guid}/playback", (Guid id, ScriptControl control,
 {
     if (!control.IsValid()) return Results.BadRequest(I18n.Error("errors.scriptSpeed"));
     var element = board.ControlScript(id, control);
+    if (element is null && control.Action == "play" && board.Snapshot().Elements.Any(e => e.Id == id && e.Kind == "script"))
+        return Results.Conflict(I18n.Error("errors.scriptHidden"));
     return element is null ? Results.NotFound(I18n.Error("errors.scriptMissing")) : Results.Ok(element);
 });
 
-app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board) =>
+app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board, long? sceneVersion) =>
 {
     if (!patch.IsValid()) return Results.BadRequest(I18n.Error("errors.settings"));
-    var element = board.Update(id, patch);
+    var element = board.Update(id, patch, sceneVersion, out var conflict);
+    if (conflict) return Results.Conflict(I18n.Error("display.conflict"));
     return element is null ? Results.NotFound(I18n.Error("errors.elementMissing")) : Results.Ok(element);
 });
 
@@ -237,11 +258,16 @@ app.MapDelete("/api/elements/{id:guid}/display-schedule/{scheduleId:guid}", (Gui
     board.CancelDisplay(id, scheduleId) ? Results.NoContent()
         : Results.NotFound(I18n.Error("errors.scheduleMissing")));
 
-app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board) =>
-    board.Remove(id) ? Results.NoContent() : Results.NotFound(I18n.Error("errors.elementMissing")));
+app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board, long? confirmedSceneVersion) =>
+    board.Remove(id, confirmedSceneVersion) switch
+    {
+        BoardStore.RemovalResult.Removed => Results.NoContent(),
+        BoardStore.RemovalResult.Missing => Results.NotFound(I18n.Error("errors.elementMissing")),
+        _ => Results.Conflict(I18n.Error("delete.stateChanged"))
+    });
 
-app.MapPost("/api/images", (IFormFile file, BoardStore board, CancellationToken cancellationToken) =>
-    SaveImage(null, file, board, cancellationToken)).DisableAntiforgery();
+app.MapPost("/api/images", (IFormFile file, BoardStore board, CancellationToken cancellationToken, Guid? sceneId) =>
+    SaveImage(null, file, board, cancellationToken, sceneId)).DisableAntiforgery();
 app.MapPut("/api/images/{id:guid}", (Guid id, IFormFile file, BoardStore board, CancellationToken cancellationToken) =>
     SaveImage(id, file, board, cancellationToken)).DisableAntiforgery();
 
@@ -334,7 +360,50 @@ static FileStream CreateTemporaryFile() => new(
     FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
     FileOptions.Asynchronous | FileOptions.DeleteOnClose);
 
-static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board, CancellationToken cancellationToken)
+static IResult RaffleResult(BoardSnapshot? snapshot) => snapshot is { } state
+    ? Results.Ok(state) : Results.Conflict(I18n.Error("raffle.stateChanged"));
+
+static IResult ReviewRaffleRoster(HttpContext context, BoardStore board, Guid elementId)
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var review = board.ReviewRaffleRoster(elementId);
+    return review is null ? Results.NotFound() : Results.Ok(review);
+}
+
+static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore board, Guid elementId, Guid? expectedId)
+{
+    const long maxBodyBytes = RaffleCsv.MaxBytes + 16 * 1024;
+    if (request.ContentLength > maxBodyBytes) return Results.BadRequest(I18n.Error("raffle.csvSize"));
+    if (!request.HasFormContentType) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
+    if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodyLimit)
+        bodyLimit.MaxRequestBodySize = maxBodyBytes;
+
+    try
+    {
+        var token = request.HttpContext.RequestAborted;
+        var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = RaffleCsv.MaxBytes }, token);
+        var file = form.Files.GetFile("file");
+        if (file is null) return Results.BadRequest(I18n.Error("raffle.csvEmpty"));
+        var roster = await RaffleCsv.ReadAsync(file, token);
+        var snapshot = board.ConfigureRaffle(elementId, expectedId, roster, null);
+        return snapshot is null ? RaffleResult(null)
+            : Results.Ok(new { snapshot, roster.FileName, names = roster.Entries.Select(entry => entry.Name) });
+    }
+    catch (RaffleCsvException exception)
+    {
+        return Results.BadRequest(new { error = I18n.Text(exception.ErrorKey), errorKey = exception.ErrorKey, line = exception.Line });
+    }
+    catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+    {
+        return Results.BadRequest(I18n.Error("raffle.csvSize"));
+    }
+    catch (InvalidDataException)
+    {
+        return Results.BadRequest(I18n.Error("raffle.csvUpload"));
+    }
+}
+
+static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board, CancellationToken cancellationToken, Guid? sceneId = null)
 {
     if (file.Length is <= 0 or > UploadLimits.MaxFileBytes)
         return Results.BadRequest(I18n.Error("errors.imageSize"));
@@ -345,7 +414,7 @@ static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board,
     if (contentType is null)
         return Results.BadRequest(I18n.Error("errors.imageFormat"));
     var image = new ImageData(bytes, contentType);
-    var element = id is { } imageId ? board.ReplaceImage(imageId, image) : board.Add("image", image);
+    var element = id is { } imageId ? board.ReplaceImage(imageId, image) : board.Add("image", image, sceneId: sceneId);
     if (element is not null) return Results.Ok(element);
     return id is not null ? Results.NotFound(I18n.Error("errors.elementMissing"))
         : Results.BadRequest(I18n.Error("errors.elementLimit"));
