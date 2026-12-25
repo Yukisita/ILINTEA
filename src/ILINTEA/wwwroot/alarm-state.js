@@ -1,4 +1,4 @@
-import { elementIsVisible } from './display-state.js?v=20261017';
+import { elementIsVisible } from './display-state.js?v=server-display-1';
 
 // All alarm surfaces use the same server-adjusted time and visibility rules.
 export function getAlarmState(element, now) {

@@ -1,10 +1,11 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=fhd-canvas';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=visibility-guard-1';
+import { createScenes, prepareSceneFade } from '/scenes.js?v=fade-output-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
 import { canDecodeImage } from '/image-validation.js?v=20261029';
 import { connectBoardEvents } from '/board-connection.js?v=20261028-websocket';
-import { getAlarmState } from '/alarm-state.js?v=20261017';
-import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=20261017';
+import { getAlarmState } from '/alarm-state.js?v=server-display-1';
+import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=server-display-1';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=fhd-canvas';
@@ -37,6 +38,7 @@ let scriptBusy = false;
 let scriptLoadingId = null;
 let imageBusy = false;
 let displayBusy = false;
+let visibilityPendingId = null;
 let canvasSaving = false;
 let renderedRatio;
 let orderBusy = false;
@@ -64,6 +66,15 @@ const raffleSettings = viewer ? null : createRaffleSettings({ $, request, accept
     elementIsVisible, confirm: message => window.confirm(message) });
 const kinds = { text: 'kind.text', clock: 'kind.clock', image: 'kind.image', script: 'kind.script',
     alarm: 'kind.alarm', raffle: 'kind.raffle' };
+const scenes = viewer ? null : createScenes({
+    t, notify, redraw: render, now: () => Date.now() + serverOffset,
+    send: async command => {
+        if (!await flushEdits()) throw new Error(t('errors.request'));
+        const snapshot = await requestJson('/api/scenes', 'POST', command);
+        acceptState(snapshot);
+        return snapshot.scenes;
+    }
+});
 const autoFitKinds = ['text', 'clock', 'alarm', 'raffle'];
 const raffleButtonFields = { x: 'raffleButtonX', y: 'raffleButtonY', width: 'raffleButtonWidth', height: 'raffleButtonHeight' };
 const maxFileBytes = 1024 ** 3;
@@ -275,8 +286,9 @@ function scriptScrollLimit(node) {
 
 function renderElement(node, element, editable, limits, layer) {
     const visible = elementIsVisible(element);
-    node.hidden = !editable && !visible;
-    node.classList.toggle('off-air', editable && !visible);
+    const preview = editable ? scenes.includes(element) : null;
+    node.hidden = editable ? preview === false : !visible;
+    node.classList.toggle('off-air', editable && !previewVisible(element));
     node.dataset.previewState = displayIsWaiting(element) ? t('state.scheduled') : t('state.hidden');
     node.style.left = `${element.x}px`;
     node.style.top = `${element.y}px`;
@@ -325,6 +337,7 @@ function renderElement(node, element, editable, limits, layer) {
 }
 
 function render() {
+    scenes?.render(state, connected && !settingsBusy && !visibilityPendingId);
     renderConnectionStatus();
     raffleSettings?.render(selectedElement(), connected, state.elements);
     resizeStage();
@@ -334,7 +347,12 @@ function render() {
     for (const id of raffleNames.keys()) {
         if (!liveIds.has(id)) raffleNames.delete(id);
     }
-    if (selectedId && !liveIds.has(selectedId)) selectedId = null;
+    if (selectedId && (!liveIds.has(selectedId) || !scenes.includes({ id: selectedId }))) {
+        selectedId = null;
+        selectedRaffleButton = false;
+        alarmFormDirty = false;
+        shownAlarmId = null;
+    }
     for (const collection of [nodes, programNodes]) {
         for (const [id, node] of collection) {
             if (!liveIds.has(id)) {
@@ -366,6 +384,7 @@ function render() {
         }
     }
     updateClocks();
+    scenes?.thumbnails(state.canvas, nodes);
     if (!viewer) {
         renderList();
         renderProperties();
@@ -373,9 +392,11 @@ function render() {
 }
 
 function renderList() {
-    $('element-count').textContent = t('elements.count', { count: state.elements.length, limit: 20 });
+    const members = state.elements.filter(scenes.includes);
+    $('element-count').textContent = t('scene.count', { n: members.length });
+    $('element-count').title = t('scene.total', { n: state.elements.length });
     const fragment = document.createDocumentFragment();
-    for (const [index, original] of state.elements.entries()) {
+    for (const [index, original] of members.entries()) {
         const element = effectiveElement(original);
         const row = document.createElement('div');
         row.className = `element-row${element.id === selectedId ? ' active' : ''}`;
@@ -388,7 +409,8 @@ function renderList() {
             ? t('elements.rowWithText', { kind: t(kinds[element.kind]), text: element.text.split('\n')[0] || t('elements.emptyText') }) : t(kinds[element.kind]);
         const visibility = document.createElement('small');
         const alarmPhase = element.kind === 'alarm' ? getAlarmState(element, Date.now() + serverOffset).phase : null;
-        visibility.textContent = t(alarmPhase === 'counting' ? 'state.countdown' : alarmPhase === 'finished' ? 'state.finished'
+        visibility.textContent = !scenes.isLive() ? t(element.kind === 'alarm' ? 'scene.alarm' : element.showOnEntry ? 'state.visible' : 'state.hidden')
+            : t(alarmPhase === 'counting' ? 'state.countdown' : alarmPhase === 'finished' ? 'state.finished'
             : displayIsWaiting(element) ? 'state.scheduled' : elementIsVisible(element) ? 'state.visible' : 'state.hidden');
         button.append(label, visibility);
         button.addEventListener('click', () => select(element.id));
@@ -402,7 +424,7 @@ function renderList() {
             move.title = t(key);
             move.setAttribute('aria-label', t(key));
             move.disabled = orderActionBusy()
-                || (offset < 0 ? index === 0 : index === state.elements.length - 1);
+                || (offset < 0 ? index === 0 : index === members.length - 1);
             move.addEventListener('click', () => moveElement(element.id, offset));
             order.append(move);
         }
@@ -615,6 +637,7 @@ function renderRaffleElement(node, element) {
 }
 
 function updateScheduledVisibility() {
+    scenes?.tick();
     let changed = false;
     for (const original of state.elements) {
         const element = effectiveElement(original);
@@ -626,8 +649,10 @@ function updateScheduledVisibility() {
             if (previousPhase !== node.dataset.alarmPhase) changed = true;
             if (!viewer && programNodes.has(element.id)) renderAlarmElement(programNodes.get(element.id), original, false);
         }
-        const offAir = !elementIsVisible(element);
+        const preview = scenes?.includes(element);
+        const offAir = !viewer && !previewVisible(element);
         if (!viewer) {
+            node.hidden = preview === false;
             if (node.classList.contains('off-air') !== offAir) changed = true;
             node.classList.toggle('off-air', offAir);
             node.dataset.previewState = displayIsWaiting(element) ? t('state.scheduled') : t('state.hidden');
@@ -644,13 +669,19 @@ function updateScheduledVisibility() {
     if (changed && !viewer) { renderList(); renderProperties(); }
 }
 
+function previewVisible(element) {
+    return scenes.isLive() ? elementIsVisible(element) : element.showOnEntry;
+}
+
 function renderDisplayControls() {
     const element = selectedElement();
     if (viewer || !element) return;
     const waiting = displayIsWaiting(element);
     const onProgram = elementIsVisible(element);
     const alarm = element.kind === 'alarm';
-    const busy = displayActionBusy(element.id);
+    const live = scenes.isLive();
+    const shown = previewVisible(element);
+    const busy = displayActionBusy(element.id) || !live;
     $('alarm-settings').hidden = !alarm;
     $('alarm-at').disabled = busy;
     $('schedule-alarm').disabled = busy;
@@ -663,35 +694,56 @@ function renderDisplayControls() {
                 ? new Date(element.alarmSchedule.at) : new Date(Date.now() + serverOffset + 5 * 60_000));
         }
     }
-    $('display-schedule-fields').hidden = onProgram;
+    $('display-schedule-fields').hidden = onProgram || !scenes.isLive();
     for (const id of ['display-delay', 'display-unit', 'schedule-display']) $(id).disabled = busy || onProgram;
-    $('toggle-visibility').disabled = busy;
-    $('toggle-visibility').setAttribute('aria-pressed', String(onProgram));
+    $('toggle-visibility').disabled = displayActionBusy(element.id) || (!live && alarm);
+    $('toggle-visibility').setAttribute('aria-pressed', String(shown));
     $('cancel-display').disabled = busy;
-    $('delete-element').disabled = busy;
+    $('delete-element').disabled = displayActionBusy(element.id);
     $('cancel-display').hidden = !waiting;
-    $('toggle-visibility').textContent = t(onProgram ? 'display.hide'
-        : waiting ? 'display.showCancelSchedule' : alarm ? 'alarm.start' : 'display.show');
+    const visibilityLabel = !live ? (alarm ? 'scene.alarm' : 'scene.future')
+        : waiting ? 'display.showCancelSchedule' : alarm && !onProgram ? 'alarm.start' : 'display.element';
+    const pending = visibilityPendingId === element.id;
+    $('toggle-visibility').setAttribute('aria-busy', String(pending));
+    $('visibility-label').textContent = t(pending ? 'display.pending' : visibilityLabel);
+    $('toggle-visibility').title = t(visibilityLabel === 'display.element'
+        ? (onProgram ? 'display.hide' : 'display.show') : visibilityLabel);
     $('schedule-display').textContent = waiting ? t('display.changeSchedule') : t('display.schedule');
     const phase = alarm ? getAlarmState(element, Date.now() + serverOffset).phase : null;
     const status = t(alarm && phase !== 'inactive' ? phase === 'counting' ? 'state.countdown' : 'state.finished'
-        : waiting ? 'state.scheduled' : onProgram ? 'state.visible' : 'state.hidden');
+        : waiting ? 'state.scheduled' : shown ? 'state.visible' : 'state.hidden');
     if ($('display-state').textContent !== status) $('display-state').textContent = status;
-    $('display-state').className = `display-state ${waiting ? 'waiting' : onProgram ? 'visible' : ''}`;
+    $('display-state').className = `display-state ${waiting ? 'waiting' : shown ? 'visible' : ''}`;
     $('display-status').textContent = waiting
-        ? t('display.waiting', { seconds: Math.ceil((Date.parse(element.displaySchedule.at) - Date.now() - serverOffset) / 1000) })
+        ? t('display.waiting', { seconds: Math.max(0, Math.ceil((Date.parse(element.displaySchedule.at) - Date.now() - serverOffset) / 1000)) })
         : onProgram ? t('display.hideBeforeSchedule') : t('display.hiddenUntilSchedule');
 }
 
-function toggleElementVisibility() {
+async function toggleElementVisibility() {
     const element = selectedElement();
     if (!element || displayActionBusy(element.id)) return;
-    if (element.kind === 'alarm' && !element.visible) {
-        void scheduleAlarm();
-        return;
+    const live = scenes.isLive();
+    if (element.kind === 'alarm' && !live) return;
+    if (element.kind === 'alarm' && !element.visible) return scheduleAlarm();
+
+    const version = state.scenes.version;
+    const patch = live ? { visible: !elementIsVisible(element) } : { showOnEntry: !element.showOnEntry };
+    visibilityPendingId = element.id;
+    displayBusy = true;
+    render();
+    try {
+        if (!await flushEdits()) return;
+        await requestJson(`/api/elements/${element.id}?sceneVersion=${version}`, 'PATCH', patch);
+        await refreshBoard();
+    } catch (error) {
+        notify(error.message);
+        if (error.status === 409 || error.status === 404)
+            await refreshBoard().catch(failure => notify(failure.message));
+    } finally {
+        visibilityPendingId = null;
+        displayBusy = false;
+        render();
     }
-    queuePatch(element.id, { visible: !elementIsVisible(element) });
-    void editSync.flush();
 }
 
 async function scheduleDisplay(cancel = false) {
@@ -761,7 +813,7 @@ function renderScriptControls() {
     const busy = elementActionBusy(element.id);
     const running = !!element.playback.startedAt;
     $('replace-script').disabled = busy;
-    $('script-play').disabled = busy || running || ended;
+    $('script-play').disabled = busy || !element.visible || running || ended;
     $('script-pause').disabled = busy || !running;
     $('script-reset').disabled = busy;
     $('script-speed').disabled = busy;
@@ -921,8 +973,7 @@ function renderHighlight() {
     const button = $('highlight-screen');
     button.disabled = !connected || settingsBusy || highlightBusy;
     button.setAttribute('aria-pressed', String(active));
-    const label = t(active ? 'highlight.stop' : 'highlight.start');
-    if (button.textContent !== label) button.textContent = label;
+    button.title = t(active ? 'highlight.stop' : 'highlight.description');
 }
 
 async function highlightScreen() {
@@ -959,7 +1010,7 @@ async function addElement(kind) {
     addBusy = true;
     renderSettingsControls();
     try {
-        const element = await requestJson('/api/elements', 'POST', { kind });
+        const element = await requestJson('/api/elements', 'POST', { kind, sceneId: scenes.id() });
         // The next event supplies the shared state; fetch also covers a delayed event connection.
         await refreshBoard();
         select(element.id);
@@ -969,9 +1020,12 @@ async function addElement(kind) {
 
 function acceptState(snapshot) {
     if (snapshot.revision < state.revision) return;
+    const fade = prepareSceneFade(state.revision < 0 ? null : state.scenes, snapshot,
+        $(viewer ? 'stage' : 'program-stage'), viewer ? nodes : programNodes);
     state = snapshot;
     serverOffset = snapshot.serverTime - Date.now();
     render();
+    fade?.();
 }
 
 async function refreshBoard() { acceptState(await request('/api/board')); }
@@ -1072,6 +1126,7 @@ function renderConnectionStatus() {
 function setConnection(value) {
     const changed = connected !== value;
     connected = value;
+    scenes?.render(state, connected && !settingsBusy && !visibilityPendingId);
     renderConnectionStatus();
     if (changed) {
         raffleSettings?.render(selectedElement(), connected, state.elements);
@@ -1109,6 +1164,7 @@ connectBoardEvents({
 
 async function uploadImage(file, id = null) {
     if (!file || !connected || settingsBusy || imageBusy) return;
+    const sceneId = scenes.id();
     imageBusy = true;
     $('add-image').disabled = true;
     renderProperties();
@@ -1117,7 +1173,7 @@ async function uploadImage(file, id = null) {
         if (!await canDecodeImage(file)) throw new Error(t('errors.imageFormat'));
         const form = new FormData();
         form.append('file', file);
-        const element = await request(id ? `/api/images/${id}` : '/api/images', {
+        const element = await request(id ? `/api/images/${id}` : `/api/images?sceneId=${sceneId}`, {
             method: id ? 'PUT' : 'POST', body: form
         });
         await refreshBoard();
@@ -1134,6 +1190,7 @@ async function loadScriptFile(file, id = null) {
     if (!file || !connected || settingsBusy || scriptBusy || (id && elementActionBusy(id))) return;
     scriptBusy = true;
     scriptLoadingId = id;
+    const sceneId = scenes.id();
     $('add-script').disabled = true;
     renderProperties();
     try {
@@ -1145,7 +1202,7 @@ async function loadScriptFile(file, id = null) {
         if (!text.trim()) throw new Error(t('errors.scriptEmpty'));
         if (id && !await flushEdits()) return;
         const element = await requestJson(id ? `/api/elements/${id}` : '/api/elements',
-            id ? 'PATCH' : 'POST', id ? { text } : { kind: 'script', text });
+            id ? 'PATCH' : 'POST', id ? { text } : { kind: 'script', text, sceneId });
         await refreshBoard();
         if (!id) select(element.id);
     } catch (error) { notify(error.message); }
@@ -1239,8 +1296,11 @@ if (!viewer) {
         // Match Program visibility, which excludes unsent preview edits and future schedules.
         const element = state.elements.find((item) => item.id === selectedId);
         if (!element || displayActionBusy(element.id)) return;
-        const wasVisible = elementIsVisible(element);
-        if (wasVisible && !window.confirm(t('delete.confirmation'))) return;
+        let confirmedVersion = null;
+        if (elementIsVisible(element)) {
+            confirmedVersion = state.scenes.version;
+            if (!window.confirm(t('delete.confirmation'))) return;
+        }
         if (displayActionBusy(element.id)) return;
         const id = element.id;
         displayBusy = true;
@@ -1250,11 +1310,17 @@ if (!viewer) {
             if (!await flushEdits()) return;
             // A schedule or another editor may have shown it while earlier edits were finishing.
             const current = state.elements.find((item) => item.id === id);
-            if (!wasVisible && current && elementIsVisible(current)
-                && !window.confirm(t('delete.confirmation'))) return;
-            await request(`/api/elements/${id}`, { method: 'DELETE' });
+            if (confirmedVersion === null && current && elementIsVisible(current)) {
+                confirmedVersion = state.scenes.version;
+                if (!window.confirm(t('delete.confirmation'))) return;
+            }
+            const query = confirmedVersion === null ? '' : `?confirmedSceneVersion=${confirmedVersion}`;
+            await request(`/api/elements/${id}${query}`, { method: 'DELETE' });
             await refreshBoard();
-        } catch (error) { notify(error.message); }
+        } catch (error) {
+            notify(error.message);
+            if (error.status === 409) await refreshBoard().catch(failure => notify(failure.message));
+        }
         finally { displayBusy = false; renderDisplayControls(); }
     });
     $('stage').addEventListener('pointerdown', (event) => {

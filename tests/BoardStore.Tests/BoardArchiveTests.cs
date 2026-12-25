@@ -25,8 +25,8 @@ internal static class BoardArchiveTests
                 source.Snapshot().Canvas.Height - 320.1, 135.1, 320.1, null, null, null, null, null));
             var script = source.Add("script", text: "原稿\nline 2")!;
             source.ControlScript(script.Id, new("speed", 75));
-            source.ControlScript(script.Id, new("play", null));
             source.ScheduleDisplay(script.Id, 10);
+            source.ControlScript(script.Id, new("play", null));
             var alarm = source.Add("alarm", text: "終了 🌟", countdownText: "カウント中\nremaining")!;
             source.ScheduleAlarm(alarm.Id, new(clock.Now.AddSeconds(1)));
             clock.Now += TimeSpan.FromSeconds(2);

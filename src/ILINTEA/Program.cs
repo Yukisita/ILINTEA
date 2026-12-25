@@ -82,6 +82,8 @@ foreach (var noticeFile in new[] { "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "AD
 
 app.MapGet("/api/app-info", () => new { version });
 app.MapGet("/api/board", (BoardStore board) => board.Snapshot());
+app.MapPost("/api/scenes", (SceneCommand command, BoardStore board) =>
+    board.ControlScenes(command) is { } snapshot ? Results.Ok(snapshot) : Results.Conflict());
 var raffleRoutes = app.MapGroup("/api/raffle/{elementId:guid}");
 raffleRoutes.MapPut("/roster", ImportRaffleRoster);
 raffleRoutes.MapGet("/roster-file", ReviewRaffleRoster);
@@ -201,7 +203,7 @@ app.MapPost("/api/elements", (CreateElement request, BoardStore board) =>
     if ((request.Text is not null && !UploadLimits.TextFits(request.Text)) ||
         (request.CountdownText is not null && !UploadLimits.TextFits(request.CountdownText)))
         return Results.BadRequest(I18n.Error("errors.settings"));
-    var element = board.Add(request.Kind, text: request.Text, countdownText: request.CountdownText);
+    var element = board.Add(request.Kind, text: request.Text, countdownText: request.CountdownText, sceneId: request.SceneId);
     return element is null ? Results.BadRequest(I18n.Error("errors.elementLimit")) : Results.Ok(element);
 });
 
@@ -216,13 +218,16 @@ app.MapPost("/api/elements/{id:guid}/playback", (Guid id, ScriptControl control,
 {
     if (!control.IsValid()) return Results.BadRequest(I18n.Error("errors.scriptSpeed"));
     var element = board.ControlScript(id, control);
+    if (element is null && control.Action == "play" && board.Snapshot().Elements.Any(e => e.Id == id && e.Kind == "script"))
+        return Results.Conflict(I18n.Error("errors.scriptHidden"));
     return element is null ? Results.NotFound(I18n.Error("errors.scriptMissing")) : Results.Ok(element);
 });
 
-app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board) =>
+app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board, long? sceneVersion) =>
 {
     if (!patch.IsValid()) return Results.BadRequest(I18n.Error("errors.settings"));
-    var element = board.Update(id, patch);
+    var element = board.Update(id, patch, sceneVersion, out var conflict);
+    if (conflict) return Results.Conflict(I18n.Error("display.conflict"));
     return element is null ? Results.NotFound(I18n.Error("errors.elementMissing")) : Results.Ok(element);
 });
 
@@ -253,11 +258,16 @@ app.MapDelete("/api/elements/{id:guid}/display-schedule/{scheduleId:guid}", (Gui
     board.CancelDisplay(id, scheduleId) ? Results.NoContent()
         : Results.NotFound(I18n.Error("errors.scheduleMissing")));
 
-app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board) =>
-    board.Remove(id) ? Results.NoContent() : Results.NotFound(I18n.Error("errors.elementMissing")));
+app.MapDelete("/api/elements/{id:guid}", (Guid id, BoardStore board, long? confirmedSceneVersion) =>
+    board.Remove(id, confirmedSceneVersion) switch
+    {
+        BoardStore.RemovalResult.Removed => Results.NoContent(),
+        BoardStore.RemovalResult.Missing => Results.NotFound(I18n.Error("errors.elementMissing")),
+        _ => Results.Conflict(I18n.Error("delete.stateChanged"))
+    });
 
-app.MapPost("/api/images", (IFormFile file, BoardStore board, CancellationToken cancellationToken) =>
-    SaveImage(null, file, board, cancellationToken)).DisableAntiforgery();
+app.MapPost("/api/images", (IFormFile file, BoardStore board, CancellationToken cancellationToken, Guid? sceneId) =>
+    SaveImage(null, file, board, cancellationToken, sceneId)).DisableAntiforgery();
 app.MapPut("/api/images/{id:guid}", (Guid id, IFormFile file, BoardStore board, CancellationToken cancellationToken) =>
     SaveImage(id, file, board, cancellationToken)).DisableAntiforgery();
 
@@ -393,7 +403,7 @@ static async Task<IResult> ImportRaffleRoster(HttpRequest request, BoardStore bo
     }
 }
 
-static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board, CancellationToken cancellationToken)
+static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board, CancellationToken cancellationToken, Guid? sceneId = null)
 {
     if (file.Length is <= 0 or > UploadLimits.MaxFileBytes)
         return Results.BadRequest(I18n.Error("errors.imageSize"));
@@ -404,7 +414,7 @@ static async Task<IResult> SaveImage(Guid? id, IFormFile file, BoardStore board,
     if (contentType is null)
         return Results.BadRequest(I18n.Error("errors.imageFormat"));
     var image = new ImageData(bytes, contentType);
-    var element = id is { } imageId ? board.ReplaceImage(imageId, image) : board.Add("image", image);
+    var element = id is { } imageId ? board.ReplaceImage(imageId, image) : board.Add("image", image, sceneId: sceneId);
     if (element is not null) return Results.Ok(element);
     return id is not null ? Results.NotFound(I18n.Error("errors.elementMissing"))
         : Results.BadRequest(I18n.Error("errors.elementLimit"));

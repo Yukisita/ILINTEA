@@ -10,7 +10,7 @@ public record ScriptControl(string Action, double? Speed)
 
 public record ScheduleDisplay(int DelaySeconds, DateTimeOffset? AlarmAt = null);
 public record ScheduleAlarm(DateTimeOffset At);
-public record CreateElement(string Kind, string? Text = null, string? CountdownText = null);
+public record CreateElement(string Kind, string? Text = null, string? CountdownText = null, Guid? SceneId = null);
 public record MoveElement(int Offset);
 
 public record CanvasPatch(string? AspectRatio, string? BackgroundColor)
@@ -25,7 +25,7 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
     double? RaffleButtonX = null, double? RaffleButtonY = null,
     double? RaffleButtonWidth = null, double? RaffleButtonHeight = null, string? BackgroundColor = null,
     string? RaffleButtonBackgroundColor = null, BorderSettings? Border = null, BorderSettings? RaffleButtonBorder = null,
-    PaddingSettings? Padding = null, PaddingSettings? RaffleButtonPadding = null)
+    PaddingSettings? Padding = null, PaddingSettings? RaffleButtonPadding = null, bool? ShowOnEntry = null)
 {
     public bool IsValid() =>
         new[] { X, Y, Width, Height, RaffleButtonX, RaffleButtonY, RaffleButtonWidth, RaffleButtonHeight }

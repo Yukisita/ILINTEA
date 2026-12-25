@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace ILINTEA;
 
 // One in-memory board: property patches are serialized so editing text does not overwrite another user's placement.
-public sealed class BoardStore(TimeProvider? timeProvider = null)
+public sealed partial class BoardStore(TimeProvider? timeProvider = null)
 {
     public const int MaxElements = 20;
     public const int HighlightDurationSeconds = 5;
@@ -16,6 +16,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
     private long revision;
     private CanvasSettings canvas = new();
     private ScreenHighlight? highlight;
+    private ITimer? displayTimer;
+    private DateTimeOffset? nextDisplayAt;
 
     public BoardSnapshot Snapshot()
     {
@@ -145,7 +147,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             canvas = backup.Canvas;
             highlight = null;
             elements.Clear();
-            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id })));
+            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id, ShowOnEntry = item.Original.Visible })));
+            ResetScenes();
             images.Clear();
             raffles.Clear();
             foreach (var image in restoredImages) images.Add(image.Key, image.Value);
@@ -177,11 +180,12 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
-    public Element? Add(string kind, ImageData? image = null, string? text = null, string? countdownText = null)
+    public Element? Add(string kind, ImageData? image = null, string? text = null, string? countdownText = null, Guid? sceneId = null)
     {
         lock (gate)
         {
-            if (elements.Count >= MaxElements) return null;
+            var owner = sceneId is null ? CurrentScene : scenes.Items.FirstOrDefault(s => s.Id == sceneId);
+            if (owner is null || elements.Count >= MaxElements) return null;
             var element = (kind switch
             {
                 "clock" => new Element(Guid.NewGuid(), kind, 1320, 36, 552, 132, Align: "right"),
@@ -192,12 +196,29 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 "raffle" => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 540, Align: "center",
                     RaffleButton: RaffleButtonLayout.Default),
                 _ => new Element(Guid.NewGuid(), kind, 120, 180, 1350, 270, "", 84)
-            }) with { Visible = false, AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
+            }) with { Visible = false, ShowOnEntry = kind != "alarm" && (scenes.BackgroundOnly || owner.Id != CurrentScene.Id),
+                AutoFit = kind is "text" or "clock" or "alarm" or "raffle" };
             element = ScaleElement(element, canvas.Width / CanvasSettings.BaseWidth, canvas.Height / CanvasSettings.BaseHeight);
             elements.Insert(0, element);
+            SetMembers(owner, [element.Id, .. owner.Elements]);
             if (image is not null) images.Add(element.Id, image);
             Publish();
             return element;
+        }
+    }
+
+    public Element? Update(Guid id, ElementPatch patch, long? sceneVersion, out bool conflict)
+    {
+        lock (gate)
+        {
+            var visibility = patch.Visible is not null || patch.ShowOnEntry is not null;
+            conflict = visibility && sceneVersion is not null && sceneVersion != scenes.Version
+                && elements.Any(e => e.Id == id);
+            if (conflict) return null;
+
+            var result = Update(id, patch);
+            conflict = result is null && visibility && elements.Any(e => e.Id == id);
+            return result;
         }
     }
 
@@ -206,8 +227,14 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         {
             var now = clock.GetUtcNow();
             var playback = current.Playback;
-            if (patch.Visible is not null && current.DisplaySchedule?.At > now && playback?.StartedAt is not null)
-                playback = playback with { Offset = playback.PositionAt(now), StartedAt = patch.Visible.Value ? now : null };
+            // 進行中に表示先が変わっても、準備用の操作では本番表示を変更しない。
+            var live = !scenes.BackgroundOnly && CurrentScene.Elements.Contains(id);
+            if (patch.ShowOnEntry is not null && (live || current.Kind == "alarm")) return null;
+            if (patch.Visible is not null && !live) return null;
+            if (patch.Visible is false && playback?.StartedAt is not null)
+                playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
+            else if (patch.Visible is true && current.DisplaySchedule?.At > now && playback?.StartedAt is not null)
+                playback = playback with { Offset = playback.PositionAt(now), StartedAt = now };
             if (patch.Text is not null && patch.Text != current.Text && playback is not null)
                 playback = playback with { Offset = 0, StartedAt = null };
             return ClampElementBounds(current with
@@ -225,6 +252,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
                 Border = patch.Border ?? current.Border,
                 Align = patch.Align ?? current.Align,
                 Visible = patch.Visible ?? current.Visible,
+                ShowOnEntry = patch.ShowOnEntry ?? patch.Visible ?? current.ShowOnEntry,
                 CountdownText = patch.CountdownText ?? current.CountdownText,
                 ClockHourFormat = patch.ClockHourFormat ?? current.ClockHourFormat,
                 ClockShowSeconds = patch.ClockShowSeconds ?? current.ClockShowSeconds,
@@ -250,27 +278,38 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             if (offset is not (-1 or 1)) return null;
             var index = elements.FindIndex(element => element.Id == id);
             if (index < 0) return null;
-            var target = Math.Clamp(index + offset, 0, elements.Count - 1);
-            if (target != index)
-            {
-                var element = elements[index];
-                elements.RemoveAt(index);
-                elements.Insert(target, element);
-                Publish();
-            }
+            var members = SceneForElement(id).Elements;
+            var target = index + offset;
+            while (target >= 0 && target < elements.Count && !members.Contains(elements[target].Id)) target += offset;
+            if (target < 0 || target >= elements.Count) return SnapshotCore();
+            var element = elements[index];
+            elements.RemoveAt(index);
+            elements.Insert(target, element);
+            Publish();
             return SnapshotCore();
         }
     }
 
-    public bool Remove(Guid id)
+    public enum RemovalResult { Removed, Missing, Conflict }
+
+    public RemovalResult Remove(Guid id, long? confirmedSceneVersion = null)
     {
         lock (gate)
         {
-            if (elements.RemoveAll(element => element.Id == id) == 0) return false;
+            var element = elements.Find(item => item.Id == id);
+            if (element is null) return RemovalResult.Missing;
+
+            // 表示予約の発火やシーン切替と競合しないよう、削除と同じロック内で確認する。
+            var onAir = element.Visible && !(element.DisplaySchedule?.At > clock.GetUtcNow());
+            if (confirmedSceneVersion is { } version ? version != scenes.Version : onAir)
+                return RemovalResult.Conflict;
+
+            elements.Remove(element);
+            RemoveSceneElement(id);
             images.Remove(id);
             raffles.Remove(id);
             Publish();
-            return true;
+            return RemovalResult.Removed;
         }
     }
 
@@ -289,6 +328,8 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
     public Element? ControlScript(Guid id, ScriptControl control) =>
         UpdateElement(id, element =>
         {
+            // Visible also covers a pending display, whose playback starts at the scheduled time.
+            if (control.Action == "play" && !element.Visible) return null;
             var playback = element.Playback!;
             var now = clock.GetUtcNow();
             var position = playback.PositionAt(now);
@@ -317,7 +358,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             // Reserve display and the alarm deadline together, without briefly putting the alarm on air.
             return element with
             {
-                Visible = true, DisplaySchedule = schedule, Playback = playback,
+                Visible = true, ShowOnEntry = false, DisplaySchedule = schedule, Playback = playback,
                 AlarmSchedule = element.Kind == "alarm"
                     ? new(Guid.NewGuid(), alarmAt!.Value.ToUniversalTime(), now) : element.AlarmSchedule
             };
@@ -330,7 +371,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             if (element.DisplaySchedule?.Id != scheduleId || element.DisplaySchedule.At <= now) return null;
             var playback = element.Playback;
             if (playback is not null) playback = playback with { Offset = playback.PositionAt(now), StartedAt = null };
-            return element with { Visible = false, DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
+            return element with { Visible = false, ShowOnEntry = false, DisplaySchedule = null, AlarmSchedule = null, Playback = playback };
         }) is not null;
 
     public Element? ScheduleAlarm(Guid id, ScheduleAlarm request) =>
@@ -359,7 +400,7 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
             var index = elements.FindIndex(element => element.Id == id && (kind is null || element.Kind == kind));
             if (index < 0) return null;
             var updated = update(elements[index]);
-            if (updated is null) return null;
+            if (updated is null || (updated.Visible && (scenes.BackgroundOnly || !CurrentScene.Elements.Contains(id)))) return null;
             elements[index] = updated;
             Publish();
             return updated;
@@ -402,18 +443,49 @@ public sealed class BoardStore(TimeProvider? timeProvider = null)
         };
     }
 
-    private BoardSnapshot SnapshotCore()
+    private BoardSnapshot SnapshotCore() => SnapshotCore(clock.GetUtcNow());
+
+    private BoardSnapshot SnapshotCore(DateTimeOffset now)
     {
-        var now = clock.GetUtcNow();
         return new(revision, now.ToUnixTimeMilliseconds(), elements.Select(element =>
-            raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element).ToArray(),
-            canvas, highlight?.Until > now ? highlight : null);
+        {
+            if (element.DisplaySchedule is { } schedule && schedule.At <= now)
+                element = element with { DisplaySchedule = schedule with { Pending = false } };
+            return raffles.TryGetValue(element.Id, out var raffle) ? element with { Raffle = raffle.Snapshot } : element;
+        }).ToArray(),
+            canvas, highlight?.Until > now ? highlight : null, scenes);
+    }
+
+    // 端末の時計だけで予約表示を開始させず、次の期限に最新の状態を全端末へ配信する。
+    private void ScheduleDisplayUpdate(DateTimeOffset now)
+    {
+        var next = elements.Select(e => e.DisplaySchedule?.At).Where(at => at > now).Min();
+        if (next == nextDisplayAt) return;
+        displayTimer?.Dispose();
+        displayTimer = null;
+        nextDisplayAt = next;
+        if (next is not { } deadline) return;
+
+        displayTimer = clock.CreateTimer(_ =>
+        {
+            lock (gate)
+            {
+                if (nextDisplayAt != deadline) return;
+                var remaining = deadline - clock.GetUtcNow();
+                if (remaining > TimeSpan.Zero)
+                    displayTimer!.Change(remaining, Timeout.InfiniteTimeSpan);
+                else
+                    Publish();
+            }
+        }, null, deadline - now, Timeout.InfiniteTimeSpan);
     }
 
     private void Publish()
     {
         revision++;
-        var snapshot = SnapshotCore();
+        var now = clock.GetUtcNow();
+        ScheduleDisplayUpdate(now);
+        var snapshot = SnapshotCore(now);
         foreach (var channel in subscribers.Values) channel.Writer.TryWrite(snapshot);
     }
 }

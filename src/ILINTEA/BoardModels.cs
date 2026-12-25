@@ -25,6 +25,7 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     RaffleButtonLayout? RaffleButton = null, string? RafflePresentation = null, string BackgroundColor = "transparent",
     int? RaffleDurationSeconds = null)
 {
+    public bool ShowOnEntry { get; init; }
     public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;
@@ -53,7 +54,7 @@ public record ScriptPlayback(double Speed = 45, double Offset = 0, DateTimeOffse
         (StartedAt is { } start ? Math.Max(0, (now - start).TotalSeconds) * Speed : 0);
 }
 
-public record DisplaySchedule(Guid Id, DateTimeOffset At);
+public record DisplaySchedule(Guid Id, DateTimeOffset At, bool Pending = true);
 public record AlarmSchedule(Guid Id, DateTimeOffset At, DateTimeOffset? CreatedAt = null);
 public record ScreenHighlight(Guid Id, DateTimeOffset Until);
 
@@ -104,7 +105,7 @@ public record CanvasSettings
 }
 
 public record BoardSnapshot(long Revision, long ServerTime, Element[] Elements, CanvasSettings Canvas,
-    ScreenHighlight? Highlight = null);
+    ScreenHighlight? Highlight = null, SceneProgress? Scenes = null);
 
 public record RaffleSnapshot(Guid Id, string Phase, int CandidateCount, int WinnerCount,
     string[]? Characters = null, string[]? Labels = null, long? StartsAt = null, long? StopsAt = null,
