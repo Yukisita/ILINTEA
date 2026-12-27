@@ -11,17 +11,40 @@ Entries are read in place and never extracted to disk paths.
 
 On import, the uncompressed `settings.json` is limited to 512 MiB (536,870,912
 bytes), independently of the image/script entries and the ZIP upload limit. Both the ZIP
-entry's declared length and the actual decompressed byte count are checked. A
-streaming validation pass rejects more than 20 elements before deserializing the
-configuration. Size and count errors leave the current board unchanged. Script
+entry's declared length and the actual decompressed byte count are checked.
+The reader also checks the ZIP CRC-32 for the manifest, scripts and images to
+detect corruption and truncated reads. A streaming validation pass limits the manifest to 100 scenes and 20 elements
+in total before deserializing the configuration. Size and count errors leave the current board unchanged. Script
 bodies are outside the JSON and do not count toward this manifest limit.
 
-The JSON envelope has `format: "ILINTEA"`, `version: 1`, `canvas`, and
-`elements`. Canvas settings contain `aspectRatio` and `backgroundColor`.
+The JSON envelope has `format: "ILINTEA"`, `version: 2`, `canvas`, `scenes`,
+and `elements`. Canvas settings contain `aspectRatio` and `backgroundColor`.
 Elements contain their ID, kind, coordinates, dimensions, text, font size, color,
 alignment, visibility, `countdownText`, and script speed. For alarms, `countdownText`
 is the counting message and `text` is the finished message. Array order is the
 layer order, from front to back.
+
+The `scenes` array contains 1 to 100 scenes in playback order. Each scene has
+a unique nonempty GUID `id`, a `name` of up to 60 characters and an `elementIds`
+array. Every element must belong to exactly one scene. A scene may be empty.
+The outgoing transition uses the following fields.
+
+| Field | Values |
+| --- | --- |
+| `mode` | `manual`, `delay` or `time` |
+| `seconds` | 0 for manual, 1–86400 for delay, 0–86399 for local seconds since midnight |
+| `effect` | `Cut` or `Fade` |
+| `fadeMs` | 0 for Cut, 1–5000 for Fade |
+
+Each element's `visible` flag specifies its visibility on entry to its scene.
+Restoring creates fresh scene IDs, remaps element references and puts the first
+scene on Program with auto-advance stopped. Moving to another scene activates
+its configured timing. Preview selections, live scene selection, background-only
+output, timers and in-progress fades are transient.
+
+Version 1 archives without scene data restore as a single unnamed manual scene
+with a Cut transition. Version 2 requires scene data so a missing scene list
+cannot put elements from different scenes on air together.
 
 Each element can specify its own `backgroundColor` as `transparent` or a
 six-digit hex color such as `#123456`. Older archives with no element background
@@ -58,7 +81,7 @@ Restore assigns fresh element IDs, preventing stale client edits and image cache
 entries from modifying the restored board. A successful restore publishes one
 state update; invalid files never modify the board.
 
-Keep the saved DTOs separate from runtime models. This release uses format version 1.
+Keep the saved DTOs separate from runtime models.
 The longer canvas edge is 1920 CSS pixels. The aspect ratio uses two integers
 from 1 to 9999 separated by a colon. Both dimensions must accommodate the
 minimum element size of 120 × 72. The shorter edge and all element and button
