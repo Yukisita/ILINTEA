@@ -32,10 +32,11 @@ internal static class TrayApplication
         await using (app)
         {
             await app.StartAsync();
+            var openEditorOnStartup = !bool.TryParse(app.Configuration["Startup:OpenEditor"], out var enabled) || enabled;
             var shutdown = app.WaitForShutdownAsync();
             try
             {
-                await RunMessageLoopAsync(app.Lifetime, port);
+                await RunMessageLoopAsync(app.Lifetime, port, openEditorOnStartup);
             }
             finally
             {
@@ -45,14 +46,14 @@ internal static class TrayApplication
         }
     }
 
-    private static Task RunMessageLoopAsync(IHostApplicationLifetime lifetime, int port)
+    private static Task RunMessageLoopAsync(IHostApplicationLifetime lifetime, int port, bool openEditorOnStartup)
     {
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
-                RunMessageLoop(lifetime, port);
+                RunMessageLoop(lifetime, port, openEditorOnStartup);
                 completed.SetResult();
             }
             catch (Exception exception)
@@ -65,7 +66,7 @@ internal static class TrayApplication
         return completed.Task;
     }
 
-    private static void RunMessageLoop(IHostApplicationLifetime lifetime, int port)
+    private static void RunMessageLoop(IHostApplicationLifetime lifetime, int port, bool openEditorOnStartup)
     {
         ApplicationConfiguration.Initialize();
         using var context = new ApplicationContext();
@@ -95,6 +96,8 @@ internal static class TrayApplication
         using var stopped = lifetime.ApplicationStopped.Register(() =>
             dispatcher.BeginInvoke((Action)context.ExitThread));
         icon.Visible = true;
+        if (openEditorOnStartup && !lifetime.ApplicationStopping.IsCancellationRequested)
+            OpenEditor(port);
         Application.Run(context);
     }
 
