@@ -107,7 +107,7 @@ internal static class BoardArchiveTests
             }
         });
 
-        await Run("Edited scripts are separate UTF-8 files referenced from the version 1 manifest", async () =>
+        await Run("Edited scripts are separate UTF-8 files referenced from the current manifest", async () =>
         {
             var source = new BoardStore();
             var caption = source.Add("text")!;
@@ -123,7 +123,7 @@ internal static class BoardArchiveTests
             {
                 using var manifestReader = new StreamReader(zip.GetEntry("settings.json")!.Open());
                 var manifest = JsonNode.Parse(await manifestReader.ReadToEndAsync())!;
-                Equal(1, manifest["version"]!.GetValue<int>());
+                Equal(BoardArchive.CurrentVersion, manifest["version"]!.GetValue<int>());
                 foreach (var saved in manifest["elements"]!.AsArray())
                 {
                     if (saved!["kind"]!.GetValue<string>() != "script")
@@ -172,6 +172,126 @@ internal static class BoardArchiveTests
             Equal<ScreenHighlight?>(null, target.Snapshot().Highlight);
         });
 
+        await Run("Scenes restore in order with fresh IDs, entry visibility and no running timers or fades", async () =>
+        {
+            var clock = new SceneClock();
+            var board = new BoardStore(clock);
+            SceneProgress State() => board.Snapshot().Scenes!;
+            var first = State().Items.Single().Id;
+            var title = board.Add("text")!;
+            board.Update(title.Id, new(null, null, null, null, "Title", null, null, null, true));
+            var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+            var script = board.Add("script", text: "本文", sceneId: second)!;
+            var hidden = board.Add("clock", sceneId: second)!;
+            board.Update(hidden.Id, new(null, null, null, null, null, null, null, null, null, ShowOnEntry: false));
+            board.ControlScenes(new(State().Version, "add", second));
+            board.ControlScenes(new(State().Version, "edit", first, "開始", "delay", 3, 5000));
+            board.ControlScenes(new(State().Version, "edit", second, "本編", "time", 300));
+            board.ControlScenes(new(State().Version, "next", first));
+            var stale = clock.Fire;
+            var before = board.Snapshot();
+            Assert(before.Scenes!.DueAt != null && before.Scenes.FadeMs > 0, "Missing live state before save");
+            using var archive = new MemoryStream(await SaveAsync(board));
+            AssertUnchanged(before, board.Snapshot());
+            var result = await BoardArchive.RestoreAsync(archive, board);
+            var progress = result.Scenes!;
+            Equal(new SceneProgress(before.Scenes.Version + 1, progress.Items), progress);
+            Equal(3, progress.Items.Length);
+            var a = progress.Items[0];
+            var b = progress.Items[1];
+            Equal(("開始", "delay", 3, 5000), (a.Name, a.Mode, a.Seconds, a.FadeMs));
+            Equal(("本編", "time", 300, 0), (b.Name, b.Mode, b.Seconds, b.FadeMs));
+            Equal(0, progress.Items[2].Elements.Length);
+            Assert(!progress.Items.Any(s => before.Scenes.Items.Any(old => old.Id == s.Id)), "Scene ID reused");
+            Equal("Title", result.Elements.Single(e => e.Visible && e.Id == a.Elements.Single()).Text);
+            var restoredScript = result.Elements.Single(e => e.Kind == "script");
+            Assert(!restoredScript.Visible && restoredScript.ShowOnEntry && restoredScript.Id != script.Id &&
+                b.Elements.Contains(restoredScript.Id), "Off-air script lost its entry visibility or membership");
+            Assert(!result.Elements.Single(e => e.Kind == "clock").ShowOnEntry, "Hidden clock was enabled");
+            stale();
+            AssertUnchanged(result, board.Snapshot());
+            var next = board.ControlScenes(new(State().Version, "next", a.Id))!;
+            Equal("本文", next.Elements.Single(e => e.Visible).Text);
+            Equal(5000, next.Scenes!.FadeMs);
+            board.ControlScenes(new(State().Version, "previous", b.Id));
+            Assert(State().DueAt != null, "Saved delay did not resume on re-entry");
+            clock.Fire();
+            Equal(1, State().Current);
+        });
+
+        await Run("Background-only output is not saved and all 100 scenes can be restored", async () =>
+        {
+            var board = new BoardStore();
+            var first = board.Snapshot().Scenes!.Items[0].Id;
+            var text = board.Add("text")!;
+            board.Update(text.Id, new(null, null, null, null, null, null, null, null, true));
+            for (var i = 1; i < 100; i++)
+                board.ControlScenes(new(board.Snapshot().Scenes!.Version, "add", first));
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "background", first));
+            using var archive = new MemoryStream(await SaveAsync(board));
+            var result = await BoardArchive.RestoreAsync(archive, board);
+            Equal(100, result.Scenes!.Items.Length);
+            Assert(!result.Scenes.BackgroundOnly && result.Elements.Single().Visible, "Saved temporary background state");
+        });
+
+        await Run("Invalid scenes and incomplete memberships leave the board unchanged", async () =>
+        {
+            var board = new BoardStore();
+            board.Add("text");
+            using var zip = new ZipArchive(new MemoryStream(await SaveAsync(board)), ZipArchiveMode.Read);
+            using var reader = new StreamReader(zip.GetEntry("settings.json")!.Open());
+            var original = JsonNode.Parse(await reader.ReadToEndAsync())!;
+            var scene = original["scenes"]![0]!;
+            foreach (var change in new Action<JsonNode>[]
+            {
+                s => s["id"] = Guid.Empty,
+                s => s["name"] = new string('a', 61),
+                s => s["mode"] = "invalid",
+                s => s["seconds"] = 1,
+                s => s["mode"] = "delay",
+                s => { s["mode"] = "delay"; s["seconds"] = 86401; },
+                s => { s["mode"] = "time"; s["seconds"] = 86400; },
+                s => s["effect"] = "unknown",
+                s => s["effect"] = "Fade",
+                s => s["fadeMs"] = 100,
+                s => { s["effect"] = "Fade"; s["fadeMs"] = 5001; },
+                s => s.AsObject().Remove("fadeMs"),
+                s => s["elementIds"] = null,
+                s => s["elementIds"] = new JsonArray(),
+                s => s["elementIds"]![0] = Guid.NewGuid(),
+                s => s["elementIds"]!.AsArray().Add(s["elementIds"]![0]!.DeepClone())
+            })
+            {
+                var json = original.DeepClone();
+                change(json["scenes"]![0]!);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+            foreach (var duplicateId in new[] { true, false })
+            {
+                var json = original.DeepClone();
+                var extra = scene.DeepClone();
+                if (duplicateId) extra["elementIds"] = new JsonArray();
+                else extra["id"] = Guid.NewGuid();
+                json["scenes"]!.AsArray().Add(extra);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+            var excess = new JsonArray();
+            for (var i = 0; i < 101; i++)
+            {
+                var item = scene.DeepClone();
+                item["id"] = Guid.NewGuid();
+                if (i > 0) item["elementIds"] = new JsonArray();
+                excess.Add(item);
+            }
+            foreach (var invalid in new JsonArray?[] { null, new(), new((JsonNode?)null), excess })
+            {
+                original["scenes"] = invalid;
+                await RejectUnchangedAsync(CreateArchive(original.ToJsonString()), "errors.settingsFileFormat");
+            }
+            original.AsObject().Remove("scenes");
+            await RejectUnchangedAsync(CreateArchive(original.ToJsonString()), "errors.settingsFileFormat");
+        });
+
         // A fixed fixture protects the legacy contract independently of the exporter.
         const string currentManifest = """
             {
@@ -189,7 +309,11 @@ internal static class BoardArchiveTests
             using var archive = new MemoryStream(CreateArchive(currentManifest));
             var restored = await BoardArchive.RestoreAsync(archive, target);
             Equal(new CanvasSettings(), restored.Canvas);
+            var scene = restored.Scenes!.Items.Single();
+            Equal("manual", scene.Mode);
+            Equal(0, scene.FadeMs);
             var element = restored.Elements.Single();
+            Equal(element.Id, scene.Elements.Single());
             Equal("", element.Text);
             Equal(64, element.FontSize);
             Equal(10, element.X);
@@ -494,6 +618,8 @@ internal static class BoardArchiveTests
                 1024L * 1024 * 1024 + 1), "errors.settingsFileSize");
             await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes,
                 CompressionLevel.NoCompression), scriptName, 1), "errors.settingsFileSize");
+            await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes),
+                scriptName, 1), "errors.settingsFileFormat");
             await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes,
                 CompressionLevel.NoCompression), scriptName, bytes.Length + 1), "errors.settingsFileFormat");
             // A permitted declared size must not cause an allocation of that size for a tiny entry.
@@ -526,11 +652,36 @@ internal static class BoardArchiveTests
             Equal(0L, oversized.EntryBytesRead);
         });
 
+        await Run("A damaged scene name cannot replace a running board even if the JSON is valid", async () =>
+        {
+            var clock = new SceneClock();
+            var board = new BoardStore(clock);
+            var first = board.Snapshot().Scenes!.Items[0].Id;
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "add", first));
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "edit", first, "Opening", "delay", 5));
+            var before = board.Snapshot();
+            using var original = new ZipArchive(new MemoryStream(await SaveAsync(board)), ZipArchiveMode.Read);
+            using var reader = new StreamReader(original.GetEntry("settings.json")!.Open());
+            var bytes = CreateArchive(await reader.ReadToEndAsync(), compression: CompressionLevel.NoCompression);
+            var offset = bytes.AsSpan().IndexOf("Opening"u8);
+            bytes[offset] = (byte)'X';
+            using var corrupt = new MemoryStream(bytes);
+            try
+            {
+                await BoardArchive.RestoreAsync(corrupt, board);
+                throw new InvalidOperationException("Corrupt scene name was restored");
+            }
+            catch (BoardArchiveException error) { Equal("errors.settingsFileFormat", error.ErrorKey); }
+            AssertUnchanged(before, board.Snapshot());
+            clock.Fire();
+            Equal(1, board.Snapshot().Scenes!.Current);
+        });
+
         await Run("Understated ZIP lengths cannot bypass the decompressed byte limit", async () =>
         {
             await RejectUnchangedAsync(WithManifestLength(CreateArchive(currentManifest,
                 compression: CompressionLevel.NoCompression), 16), "errors.settingsFileSize");
-            // .NET's deflate reader independently rejects an inconsistent uncompressed size.
+            // A truncated deflated entry is also invalid.
             await RejectUnchangedAsync(WithManifestLength(CreateArchive(currentManifest), 16), "errors.settingsFileFormat");
         });
 
@@ -843,6 +994,7 @@ internal static class BoardArchiveTests
     {
         Equal(before.Revision, after.Revision);
         Equal(before.Canvas, after.Canvas);
+        Equal(before.Scenes, after.Scenes);
         Assert(before.Elements.SequenceEqual(after.Elements), "Existing elements changed");
     }
 

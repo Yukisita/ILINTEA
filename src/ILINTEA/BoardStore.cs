@@ -128,27 +128,37 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
             var now = clock.GetUtcNow();
             return new(canvas, elements.Select(element => element with
             {
-                Visible = element.Kind != "alarm" && element.Visible &&
-                    (element.DisplaySchedule is null || element.DisplaySchedule.At <= now),
+                Visible = EntryVisibility(element, now),
                 DisplaySchedule = null,
                 AlarmSchedule = null
-            }).ToArray(), new(images));
+            }).ToArray(), new(images), scenes.Items);
         }
     }
 
     internal BoardSnapshot RestoreBackup(BoardBackupState backup)
     {
         // Fresh IDs isolate restored elements from stale edits and cached images in other clients.
-        var restored = backup.Elements.Select(element => (Original: element, Id: Guid.NewGuid())).ToArray();
-        var restoredImages = restored.Where(item => item.Original.Kind == "image")
-            .ToDictionary(item => item.Id, item => backup.Images[item.Original.Id]);
+        var ids = backup.Elements.ToDictionary(element => element.Id, _ => Guid.NewGuid());
+        var restoredImages = backup.Images.ToDictionary(pair => ids[pair.Key], pair => pair.Value);
+        var restoredScenes = backup.Scenes.Select(scene => scene with
+        {
+            Id = Guid.NewGuid(),
+            Elements = scene.Elements.Select(id => ids[id]).ToArray()
+        }).ToArray();
+        var first = restoredScenes[0].Elements;
+        var restored = backup.Elements.Select(element => element with
+        {
+            Id = ids[element.Id],
+            ShowOnEntry = element.Visible,
+            Visible = element.Visible && first.Contains(ids[element.Id])
+        }).ToArray();
         lock (gate)
         {
             canvas = backup.Canvas;
             highlight = null;
             elements.Clear();
-            elements.AddRange(restored.Select(item => ClampElementBounds(item.Original with { Id = item.Id, ShowOnEntry = item.Original.Visible })));
-            ResetScenes();
+            elements.AddRange(restored.Select(ClampElementBounds));
+            RestoreScenes(restoredScenes);
             images.Clear();
             raffles.Clear();
             foreach (var image in restoredImages) images.Add(image.Key, image.Value);

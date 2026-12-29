@@ -8,17 +8,19 @@ public record SceneProgress(long Version, Scene[] Items, int Current = 0, long? 
 
 public sealed partial class BoardStore
 {
-    private const int MaxScenes = 100;
+    internal const int MaxScenes = 100;
     private SceneProgress scenes = new(0, [new(Guid.NewGuid(), "", [])]);
     private long sceneGeneration;
     private ITimer? sceneTimer;
     private (long Version, string Mode, int Seconds, long Deadline, long Remaining)? pausedAdvance;
     private Scene CurrentScene => scenes.Items[scenes.Current];
 
-    private void ResetScenes()
+    private void RestoreScenes(Scene[] items)
     {
         CancelSceneTimer();
-        scenes = new(scenes.Version + 1, [new(Guid.NewGuid(), "", elements.Select(e => e.Id).ToArray())]);
+        pausedAdvance = null;
+        // 復元直後は先頭シーンで待機し、次のシーン移動から自動進行を再開する。
+        scenes = new(scenes.Version + 1, items);
     }
 
     private void SetMembers(Scene scene, Guid[] ids)
@@ -38,13 +40,13 @@ public sealed partial class BoardStore
         SetMembers(owner, owner.Elements.Where(key => key != id).ToArray());
     }
 
-    private static bool ValidSettings(SceneCommand command) =>
-        command.Name is { Length: <= 60 } && command.FadeMs is >= 0 and <= 5000 &&
-        command.Mode switch
+    internal static bool ValidSettings(string name, string mode, int seconds, int fadeMs) =>
+        name is { Length: <= 60 } && fadeMs is >= 0 and <= 5000 &&
+        mode switch
         {
-            "manual" => true,
-            "delay" => command.Seconds is >= 1 and <= 86400,
-            "time" => command.Seconds is >= 0 and < 86400,
+            "manual" => seconds == 0,
+            "delay" => seconds is >= 1 and <= 86400,
+            "time" => seconds is >= 0 and < 86400,
             _ => false
         };
 
@@ -114,7 +116,7 @@ public sealed partial class BoardStore
             case "copy" when items.Count < MaxScenes && elements.Count + item.Elements.Length <= MaxElements:
                 items.Add(CopyScene(item));
                 break;
-            case "edit" when ValidSettings(command):
+            case "edit" when ValidSettings(command.Name, command.Mode, command.Seconds, command.FadeMs):
                 if (command.NextId is { } next && (index + 1 >= items.Count || items[index + 1].Id != next))
                     return false;
                 items[index] = item with { Name = command.Name.Trim(), Mode = command.Mode,
