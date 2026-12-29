@@ -2,6 +2,13 @@ const $ = id => document.getElementById('scene-' + id);
 const pad = n => String(n).padStart(2, '0');
 const time = n => [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map(pad).join(':');
 
+// 現在の値に合わせて step の基準を調整し、1ms単位の入力と100ms刻みの操作を両立する。
+export function fadeStepMinimum(seconds) {
+    const ms = Math.round(seconds * 1000);
+    return seconds === ms / 1000 && ms >= 1 && ms <= 5000
+        ? (ms % 100 || 100) / 1000 : 0.001;
+}
+
 // Firefox では OS の自動非表示設定に左右されないスライダーを使う。
 function bindSceneScrollbar() {
     if (!CSS.supports('selector(input::-moz-range-thumb)')) return;
@@ -184,6 +191,7 @@ export function createScenes({ t, send, notify, redraw, now }) {
         $('at').value = item.mode === 'time' ? time(item.seconds) : '19:00:00';
         $('effect').value = item.fadeMs ? 'Fade' : 'Cut';
         $('fade').value = (item.fadeMs || 500) / 1000;
+        syncFadeStep();
         fields();
         controls();
         $('dialog').showModal();
@@ -192,12 +200,21 @@ export function createScenes({ t, send, notify, redraw, now }) {
     }
 
     function fields() {
-        for (const [key, mode] of [['delay', 'delay'], ['at', 'time']])
-            $(key).hidden = $(key).disabled = $('mode').value !== mode;
-        $('duration').hidden = $('fade').disabled = $('effect').value === 'Cut';
+        $('mode').disabled = $('effect').disabled = !editingTransition;
+        for (const [key, mode] of [['delay', 'delay'], ['at', 'time']]) {
+            $(key).hidden = $('mode').value !== mode;
+            $(key).disabled = !editingTransition || $(key).hidden;
+        }
+        $('duration').hidden = $('effect').value === 'Cut';
+        $('fade').disabled = !editingTransition || $('duration').hidden;
+    }
+
+    function syncFadeStep() {
+        $('fade').min = fadeStepMinimum($('fade').valueAsNumber);
     }
 
     $('mode').onchange = $('effect').onchange = fields;
+    $('fade').oninput = syncFadeStep;
     $('cancel').onclick = () => $('dialog').close();
     $('duplicate').onclick = () => command('copy', selected);
     $('duplicate-last').onclick = () => command('copy', progress.items.at(-1));
@@ -211,10 +228,18 @@ export function createScenes({ t, send, notify, redraw, now }) {
     $('jump').onclick = () => command('jump', selected);
     $('form').onsubmit = event => {
         event.preventDefault();
+        if (!editingTransition) {
+            const name = $('name').value.trim();
+            command('edit', editing, {
+                name: name === defaultName(editing) ? '' : name,
+                mode: editing.mode, seconds: editing.seconds, fadeMs: editing.fadeMs
+            });
+            return;
+        }
         const mode = $('mode').value;
         command('edit', editing, {
             nextId: editingNext?.id,
-            name: $('name').value.trim() === defaultName(editing) ? '' : $('name').value.trim(), mode,
+            name: editing.name, mode,
             seconds: mode === 'time' ? $('at').valueAsNumber / 1000 : mode === 'delay' ? +$('delay').value : 0,
             fadeMs: $('fade').disabled ? 0 : Math.round(1000 * $('fade').value)
         });
