@@ -26,6 +26,7 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
     int? RaffleDurationSeconds = null)
 {
     public bool ShowOnEntry { get; init; }
+    public string FontId { get; init; } = FontCatalog.DefaultId;
     public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;

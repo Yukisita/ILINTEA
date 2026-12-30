@@ -316,6 +316,7 @@ internal static class BoardArchiveTests
             Equal(element.Id, scene.Elements.Single());
             Equal("", element.Text);
             Equal(64, element.FontSize);
+            Equal("noto-sans-jp", element.FontId);
             Equal(10, element.X);
             Equal(20, element.Y);
             Equal(200, element.Width);
@@ -452,6 +453,47 @@ internal static class BoardArchiveTests
             var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
             Equal(patch.Border, restored.Border);
             Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
+        });
+
+        await Run("Font catalog only serves startup files with valid containers and known IDs", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-test-");
+            try
+            {
+                var source = Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf");
+                var bytes = await File.ReadAllBytesAsync(source);
+                var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                var path = Path.Combine(directory.FullName, "test.ttf");
+                await File.WriteAllBytesAsync(path, bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                Assert(catalog.Contains(id), "Valid TTF was not detected");
+                Assert(!catalog.Contains("../test.ttf"), "A file path was accepted");
+                await File.WriteAllBytesAsync(path, bytes[..64]);
+                Assert(catalog.Contains(id), "Changing a file changed the startup catalog");
+                var invalid = FontCatalog.Load(directory.FullName);
+                Assert(!invalid.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes[..64]))),
+                    "Truncated TTF was accepted");
+                Assert(FontCatalog.Load(Path.GetDirectoryName(source)!).Contains("noto-sans-jp"), "Missing default");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+
+        await Run("Font selection survives ZIP restore without font files", async () =>
+        {
+            var board = new BoardStore();
+            var text = board.Add("text")!;
+            Equal("noto-sans-jp", text.FontId);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                FontId: new string('A', 64));
+            Assert(patch.IsValid(), "Valid font ID rejected");
+            Assert(!(patch with { FontId = "../fonts/file.ttf" }).IsValid(), "Invalid font ID accepted");
+            board.Update(text.Id, patch);
+            using var saved = new MemoryStream(await SaveAsync(board));
+            using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+                Equal("settings.json", zip.Entries.Single().FullName);
+            saved.Position = 0;
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.FontId, restored.FontId);
         });
 
         await Run("Element and button padding are independent and survive archive restore", async () =>

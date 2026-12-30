@@ -159,6 +159,8 @@
   "properties.kindTitle": "{kind}設定",
   "properties.selectionEmpty": "要素一覧から選ぶと、\n内容・位置・表示を変更できます。",
   "properties.text": "テキスト内容",
+  "properties.font": "フォント",
+  "properties.missingFont": "指定フォントを読み込めないため、代替フォントで表示しています。",
   "properties.fontSize": "文字サイズ",
   "properties.autoFit": "文字サイズを自動調整",
   "properties.color": "文字色",

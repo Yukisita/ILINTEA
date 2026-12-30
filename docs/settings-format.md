@@ -9,6 +9,11 @@ Images retain their original bytes; MIME types are detected again during import.
 Scripts contain the currently edited text encoded as UTF-8, without adding a BOM.
 Entries are read in place and never extracted to disk paths.
 
+The optional element field `fontId` defaults to `noto-sans-jp` in both
+archive versions. Additional fonts use the uppercase SHA-256 digest of their
+file bytes. Font files are never included in the ZIP. Unavailable IDs are
+retained so the original font can be used again after it is installed.
+
 On import, the uncompressed `settings.json` is limited to 512 MiB (536,870,912
 bytes), independently of the image/script entries and the ZIP upload limit. Both the ZIP
 entry's declared length and the actual decompressed byte count are checked.

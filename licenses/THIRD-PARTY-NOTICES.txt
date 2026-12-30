@@ -8,6 +8,13 @@ ILINTEA is provided under the accompanying LICENSE. The following sections
 identify redistributed third-party code and a separate design acknowledgement.
 SkiaSharp is included for image validation. No external JavaScript libraries are bundled.
 
+Noto Sans JP (fonts/NotoSansJP-VariableFont_wght.ttf, version 2.004-H2)
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Distributed unmodified under the SIL Open Font License 1.1.
+See licenses/NotoSansJP/OFL.txt for the full license.
+Source: https://fonts.google.com/noto/specimen/Noto+Sans+JP
+Project: https://github.com/notofonts/noto-cjk
+
 1. Redistributed code: .NET application host (apphost) 10.0.13
 ------------------------------------------------------------
 ILINTEA.exe contains the native .NET application host supplied by

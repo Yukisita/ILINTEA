@@ -64,6 +64,15 @@ var version = typeof(Program).Assembly.GetName().Version!.ToString();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+var fonts = FontCatalog.Load(Path.Combine(app.Environment.ContentRootPath, "fonts"));
+app.MapGet("/api/fonts", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(fonts.List());
+});
+app.MapGet("/api/fonts/{id}", (string id) => fonts.Serve(id));
+app.MapGet("/licenses/NotoSansJP/OFL.txt", () => Results.File(
+    Path.Combine(app.Environment.ContentRootPath, "licenses", "NotoSansJP", "OFL.txt"), "text/plain; charset=utf-8"));
 app.UseWebSockets(new WebSocketOptions
 {
     KeepAliveInterval = TimeSpan.FromSeconds(30),
@@ -225,7 +234,8 @@ app.MapPost("/api/elements/{id:guid}/playback", (Guid id, ScriptControl control,
 
 app.MapPatch("/api/elements/{id:guid}", (Guid id, ElementPatch patch, BoardStore board, long? sceneVersion) =>
 {
-    if (!patch.IsValid()) return Results.BadRequest(I18n.Error("errors.settings"));
+    if (!patch.IsValid() || (patch.FontId is { } fontId && !fonts.Contains(fontId)))
+        return Results.BadRequest(I18n.Error("errors.settings"));
     var element = board.Update(id, patch, sceneVersion, out var conflict);
     if (conflict) return Results.Conflict(I18n.Error("display.conflict"));
     return element is null ? Results.NotFound(I18n.Error("errors.elementMissing")) : Results.Ok(element);
