@@ -478,6 +478,40 @@ internal static class BoardArchiveTests
             finally { directory.Delete(recursive: true); }
         });
 
+        await Run("Font catalog rejects empty tables, corrupt font data and invalid compressed payloads", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-validation-");
+            try
+            {
+                var ttf = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf"));
+                var corrupt = (byte[])ttf.Clone();
+                int tableOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corrupt.AsSpan(20));
+                corrupt[tableOffset] ^= 0xFF;
+                var woff = FontFixtures.AsWoff(ttf);
+                var woff2 = FontFixtures.AsWoff2(ttf);
+                var corruptWoff = (byte[])woff.Clone();
+                int compressedOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corruptWoff.AsSpan(48));
+                corruptWoff[compressedOffset] ^= 0xFF;
+                var valid = new[] { ("valid.ttf", ttf), ("valid.woff", woff), ("valid.woff2", woff2) };
+                var invalid = new[] {
+                    ("empty.ttf", FontFixtures.EmptySfnt()), ("corrupt.ttf", corrupt),
+                    ("corrupt.woff", corruptWoff), ("corrupt.woff2", FontFixtures.AsWoff2(ttf, true)),
+                    ("wrong.otf", woff), ("truncated.woff2", woff2[..64])
+                };
+                foreach (var (name, bytes) in valid.Concat(invalid))
+                    await File.WriteAllBytesAsync(Path.Combine(directory.FullName, name), bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                foreach (var (name, bytes) in valid)
+                    Assert(catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Valid {name} was rejected");
+                foreach (var (name, bytes) in invalid.Where(f => f.Item1 != "wrong.otf"))
+                    Assert(!catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Invalid {name} was accepted");
+                // A mislabelled file has the same hash as the valid WOFF, so
+                // test the extension mismatch separately.
+                Assert(!FontValidation.IsValid(woff, ".otf", 32 * 1024 * 1024), "An incorrect extension was accepted");
+                Assert(FontValidation.IsValid(ttf, ".otf", 32 * 1024 * 1024), "OpenType with TrueType outlines was rejected");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
         await Run("Font selection survives ZIP restore without font files", async () =>
         {
             var board = new BoardStore();
