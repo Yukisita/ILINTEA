@@ -103,4 +103,26 @@ internal static class FontFixtures
         while ((value >>= 7) > 0) data[--at] = (byte)((value & 127) | 128);
         output.Write(data, at, data.Length - at);
     }
+    public static byte[] NameTable(params (int Platform, int Encoding, int Language, int NameId, byte[] Value)[] records)
+    {
+        int storage = 6 + 12 * records.Length;
+        byte[] table = new byte[storage + records.Sum(record => record.Value.Length)];
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(2), (ushort)records.Length);
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), (ushort)storage);
+        int offset = 0, position = 6;
+        foreach (var record in records)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position), (ushort)record.Platform);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position + 2), (ushort)record.Encoding);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position + 4), (ushort)record.Language);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position + 6), (ushort)record.NameId);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position + 8), (ushort)record.Value.Length);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(position + 10), (ushort)offset);
+            record.Value.CopyTo(table, storage + offset);
+            offset += record.Value.Length;
+            position += 12;
+        }
+        return table;
+    }
+
 }

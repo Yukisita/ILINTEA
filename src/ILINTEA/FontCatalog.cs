@@ -8,14 +8,25 @@ internal sealed class FontCatalog
     private const string DefaultFile = "NotoSansJP-VariableFont_wght.ttf";
     private const int MaxFileBytes = 32 * 1024 * 1024;
     private const int MaxTotalBytes = 256 * 1024 * 1024;
-    private record Entry(string Name, string Mime, byte[] Data);
+    private record Entry(string Name, string? Style, string Mime, byte[] Data);
     private readonly Dictionary<string, Entry> entries = new();
 
     public static bool IsValidId(string id) => id == DefaultId ||
         (id.Length == 64 && id.All(char.IsAsciiHexDigitUpper));
 
     public bool Contains(string id) => entries.ContainsKey(id);
-    public object List() => entries.Select(pair => new { id = pair.Key, name = pair.Value.Name });
+    public object List()
+    {
+        var styledFamilies = entries.Values.GroupBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Select(entry => entry.Style).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
+            .Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return entries.Select(pair => new
+        {
+            id = pair.Key,
+            name = pair.Value.Style is { } style && styledFamilies.Contains(pair.Value.Name)
+                ? $"{pair.Value.Name} {style}" : pair.Value.Name
+        });
+    }
     public IResult Serve(string id) => entries.TryGetValue(id, out var entry)
         ? Results.Bytes(entry.Data, entry.Mime) : Results.NotFound();
 
@@ -41,11 +52,11 @@ internal sealed class FontCatalog
                     if (stream.Length != file.Length) continue;
                     var data = new byte[(int)file.Length];
                     stream.ReadExactly(data);
-                    if (!FontValidation.IsValid(data, extension, MaxFileBytes)) continue;
+                    if (!FontValidation.TryValidate(data, extension, MaxFileBytes, out var names)) continue;
                     bool standard = file.Name == DefaultFile;
                     var id = standard ? DefaultId : Convert.ToHexString(SHA256.HashData(data));
-                    var name = standard ? "Noto Sans JP" : file.Name;
-                    if (catalog.entries.TryAdd(id, new(name, "font/" + extension[1..], data)))
+                    var name = names.Family ?? file.Name;
+                    if (catalog.entries.TryAdd(id, new(name, names.Family is null ? null : names.Style, "font/" + extension[1..], data)))
                         remaining -= data.Length;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }

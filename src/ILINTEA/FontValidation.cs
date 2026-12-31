@@ -26,8 +26,9 @@ internal static class FontValidation
     private static ushort U16(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt16BigEndian(data[offset..]);
     private static uint U32(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt32BigEndian(data[offset..]);
 
-    public static bool IsValid(byte[] data, string extension, int maxBytes)
+    public static bool TryValidate(byte[] data, string extension, int maxBytes, out (string? Family, string? Style) names)
     {
+        names = default;
         if (data.Length < 12 || data.Length > maxBytes) return false;
         try
         {
@@ -39,17 +40,20 @@ internal static class FontValidation
                     || U32(data, 4) is not (TrueType or OpenType)
                     || U32(data, 8) != data.Length || U16(data, 14) != 0
                     || U32(data, 16) is < 12 || U32(data, 16) > maxBytes) return false;
-                return signature == Woff2 ? ValidateWoff2(data, maxBytes) : ValidateSfnt(data, true, maxBytes);
+                return signature == Woff2
+                    ? ValidateWoff2(data, maxBytes, out names)
+                    : ValidateSfnt(data, true, maxBytes, out names);
             }
             return (signature == TrueType || (extension == ".otf" && signature == OpenType))
-                && ValidateSfnt(data, false, maxBytes);
+                && ValidateSfnt(data, false, maxBytes, out names);
         }
         catch (InvalidDataException) { return false; }
         catch (IOException) { return false; } // Truncated compressed data.
     }
 
-    private static bool ValidateSfnt(byte[] data, bool woff, int maxBytes)
+    private static bool ValidateSfnt(byte[] data, bool woff, int maxBytes, out (string? Family, string? Style) names)
     {
+        names = default;
         int count = U16(data, woff ? 12 : 4), start = woff ? 44 : 12, stride = woff ? 20 : 16;
         int end = start + count * stride;
         if (count < 5 || end > data.Length) return false;
@@ -87,7 +91,7 @@ internal static class FontValidation
             if (range.Start < previousEnd) return false;
             previousEnd = range.End;
         }
-        return (!woff || total == U32(data, 16)) && ValidateTables(tables, U32(data, woff ? 4 : 0));
+        return (!woff || total == U32(data, 16)) && ValidateAndReadName(tables, U32(data, woff ? 4 : 0), out names);
     }
 
     private static uint Checksum(ReadOnlySpan<byte> data, bool head)
@@ -107,8 +111,9 @@ internal static class FontValidation
     // WOFF2 table directory uses variable-length lengths and a single Brotli
     // payload. Transformed glyph/metric tables are left to the browser decoder,
     // but the directory, payload bounds and core tables are checked here.
-    private static bool ValidateWoff2(byte[] data, int maxBytes)
+    private static bool ValidateWoff2(byte[] data, int maxBytes, out (string? Family, string? Style) names)
     {
+        names = default;
         int count = U16(data, 12), position = 48;
         uint compressed = U32(data, 20);
         if (count < 5 || compressed == 0 || compressed > data.Length - position) return false;
@@ -153,7 +158,7 @@ internal static class FontValidation
             tables.Add(entry.Tag, new(entry.OriginalLength, decoded.AsMemory(offset, entry.StoredLength), entry.Transformed));
             offset += entry.StoredLength;
         }
-        return ValidateTables(tables, U32(data, 4));
+        return ValidateAndReadName(tables, U32(data, 4), out names);
     }
 
     private static bool ReadBase128(byte[] data, ref int offset, out uint value)
@@ -167,6 +172,16 @@ internal static class FontValidation
             if ((next & 128) == 0) return true;
         }
         return false;
+    }
+
+    private static bool ValidateAndReadName(Dictionary<string, Table> tables, uint flavor, out (string? Family, string? Style) names)
+    {
+        names = default;
+        if (!ValidateTables(tables, flavor)) return false;
+        var nameTable = tables["name"].Data.Span;
+        names = (FontNames.ReadFamilyName(nameTable),
+            tables.ContainsKey("fvar") ? null : FontNames.ReadStyleName(nameTable));
+        return true;
     }
 
     private static bool ValidateTables(Dictionary<string, Table> tables, uint flavor)

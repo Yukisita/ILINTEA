@@ -467,6 +467,7 @@ internal static class BoardArchiveTests
                 await File.WriteAllBytesAsync(path, bytes);
                 var catalog = FontCatalog.Load(directory.FullName);
                 Assert(catalog.Contains(id), "Valid TTF was not detected");
+                Equal("Noto Sans JP", System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())![0]!["name"]!.GetValue<string>());
                 Assert(!catalog.Contains("../test.ttf"), "A file path was accepted");
                 await File.WriteAllBytesAsync(path, bytes[..64]);
                 Assert(catalog.Contains(id), "Changing a file changed the startup catalog");
@@ -507,11 +508,41 @@ internal static class BoardArchiveTests
                     Assert(!catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Invalid {name} was accepted");
                 // A mislabelled file has the same hash as the valid WOFF, so
                 // test the extension mismatch separately.
-                Assert(!FontValidation.IsValid(woff, ".otf", 32 * 1024 * 1024), "An incorrect extension was accepted");
-                Assert(FontValidation.IsValid(ttf, ".otf", 32 * 1024 * 1024), "OpenType with TrueType outlines was rejected");
+                Assert(!FontValidation.TryValidate(woff, ".otf", 32 * 1024 * 1024, out _), "An incorrect extension was accepted");
+                Assert(FontValidation.TryValidate(ttf, ".otf", 32 * 1024 * 1024, out var family), "OpenType with TrueType outlines was rejected");
+                Equal("Noto Sans JP", family.Family);
+                Assert(family.Style is null, "A variable font should not be labelled with a fixed style");
+                var entries = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())!.AsArray();
+                Equal(valid.Length, entries.Count);
+                foreach (var entry in entries)
+                    Equal("Noto Sans JP", entry!["name"]!.GetValue<string>());
             }
             finally { directory.Delete(recursive: true); }
         });
+        await Run("Font family names prefer typographic families and Japanese names, with safe fallbacks", () =>
+        {
+            var table = FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy Thin")),
+                (3, 1, 0x0409, 16, Encoding.BigEndianUnicode.GetBytes("Example")),
+                (3, 1, 0x0411, 16, Encoding.BigEndianUnicode.GetBytes("サンプル")));
+            Equal("サンプル", FontNames.ReadFamilyName(table));
+            Equal("Bold", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Regular")),
+                (3, 1, 0x0409, 17, Encoding.BigEndianUnicode.GetBytes("Bold")))));
+            Equal("Italic", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Italic")))));
+            Equal("Legacy", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy")),
+                (3, 1, 0x0411, 16, new byte[] { 0xd8, 0x00 }))));
+            Equal("Mac Family", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (1, 0, 0, 1, Encoding.ASCII.GetBytes("Mac Family")))));
+            Assert(FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 4, Encoding.BigEndianUnicode.GetBytes("Full Name")),
+                (3, 1, 0x0411, 1, Encoding.BigEndianUnicode.GetBytes("bad\u0000name")))) is null,
+                "Missing or unusable family name should fall back to the filename");
+            return Task.CompletedTask;
+        });
+
         await Run("Font selection survives ZIP restore without font files", async () =>
         {
             var board = new BoardStore();
