@@ -159,6 +159,8 @@
   "properties.kindTitle": "{kind} settings",
   "properties.selectionEmpty": "Select an element to edit\nits content, position and visibility.",
   "properties.text": "Text content",
+  "properties.font": "Font",
+  "properties.missingFont": "A selected font is unavailable. A fallback font is being used.",
   "properties.fontSize": "Font size",
   "properties.autoFit": "Auto-fit font size",
   "properties.color": "Text color",

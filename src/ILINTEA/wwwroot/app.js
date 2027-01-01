@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=scene-archive-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-fonts-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=fade-input-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -8,7 +8,7 @@ import { getAlarmState } from '/alarm-state.js?v=server-display-1';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=server-display-1';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=fhd-canvas';
+import { createAutoFitter } from '/auto-fit.js?v=element-fonts-1';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-button-label';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
 
@@ -78,7 +78,7 @@ const scenes = viewer ? null : createScenes({
 const autoFitKinds = ['text', 'clock', 'alarm', 'raffle'];
 const raffleButtonFields = { x: 'raffleButtonX', y: 'raffleButtonY', width: 'raffleButtonWidth', height: 'raffleButtonHeight' };
 const maxFileBytes = 1024 ** 3;
-const fields = { text: 'text', 'countdown-text': 'countdownText', 'font-size': 'fontSize', 'auto-fit': 'autoFit', color: 'color', align: 'align', x: 'x', y: 'y', width: 'width', height: 'height', 'clock-hour-format': 'clockHourFormat', 'clock-show-seconds': 'clockShowSeconds' };
+const fields = { text: 'text', 'countdown-text': 'countdownText', 'font-id': 'fontId', 'font-size': 'fontSize', 'auto-fit': 'autoFit', color: 'color', align: 'align', x: 'x', y: 'y', width: 'width', height: 'height', 'clock-hour-format': 'clockHourFormat', 'clock-show-seconds': 'clockShowSeconds' };
 for (const [key, field] of Object.entries(raffleButtonFields)) fields[`raffle-button-${key}`] = field;
 let flipX = false;
 let flipY = false;
@@ -130,6 +130,65 @@ async function requestResponse(path, options = {}) {
         throw Object.assign(new Error(message), { status: response.status });
     }
     return response;
+}
+
+const defaultFont = 'noto-sans-jp';
+const fonts = new Map();
+let fontRequest = 0;
+
+function updateFontOptions() {
+    if (viewer) return;
+    const select = $('font-id');
+    const fallback = new Option('⚠ ' + (fonts.get(defaultFont)?.label ?? 'system-ui'), '');
+    fallback.disabled = true;
+    fallback.hidden = true;
+    select.replaceChildren(fallback, ...Array.from(fonts, ([id, face]) => new Option(face.label, id)));
+    select.disabled = !fonts.size;
+}
+
+function missingFont() {
+    return state.elements.some(item => item.kind !== 'image' && !fonts.has(item.fontId ?? defaultFont));
+}
+
+async function loadFonts() {
+    const generation = ++fontRequest;
+    let catalog;
+    try {
+        catalog = await request('/api/fonts');
+    } catch {
+        if (!viewer) notify(t('properties.missingFont'));
+        return;
+    }
+    if (generation !== fontRequest) return;
+    for (const face of fonts.values()) document.fonts.delete(face);
+    fonts.clear();
+    for (const { id, name, weight } of catalog) {
+        const face = new FontFace('ilintea-' + id, 'url("/api/fonts/' + id + '")',
+            weight ? { weight } : {});
+        face.label = name;
+        fonts.set(id, face);
+        document.fonts.add(face);
+        face.loaded.catch(() => {
+            if (fonts.get(id) !== face) return;
+            document.fonts.delete(face);
+            fonts.delete(id);
+            updateFontOptions();
+            if (!viewer) notify(t('properties.missingFont'));
+            autoFitter.clear();
+            render();
+        });
+    }
+    updateFontOptions();
+    if (!viewer && (!fonts.has(defaultFont) || missingFont())) notify(t('properties.missingFont'));
+    // Start loading the default even before a text element is visible.
+    fonts.get(defaultFont)?.load().catch(() => {});
+}
+
+function elementFont(id) {
+    const primary = fonts.get(id);
+    const fallback = fonts.get(defaultFont);
+    return [primary !== fallback && primary?.family, fallback?.family, 'system-ui', 'sans-serif']
+        .filter(Boolean).join(', ');
 }
 
 function clampLayout(layout) {
@@ -296,6 +355,7 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.width = `${element.width}px`;
     node.style.height = `${element.height}px`;
     node.style.color = element.color;
+    if (element.kind !== 'image') node.style.fontFamily = elementFont(element.fontId);
     node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
     applyBorder(node, element.border);
     if (element.kind === 'alarm') applyPadding(node, element, 27, 0, 6);
@@ -565,6 +625,10 @@ function renderProperties() {
         const input = $(id);
         if (document.activeElement === input) continue;
         if (input.type === 'checkbox') input.checked = element[property] === true;
+        else if (property === 'fontId') {
+            const id = element.fontId ?? defaultFont;
+            input.value = fonts.has(id) ? id : '';
+        }
         else input.value = values[property] ?? '';
     }
     renderScriptControls();
@@ -1022,7 +1086,9 @@ function acceptState(snapshot) {
     if (snapshot.revision < state.revision) return;
     const fade = prepareSceneFade(state.revision < 0 ? null : state.scenes, snapshot,
         $(viewer ? 'stage' : 'program-stage'), viewer ? nodes : programNodes);
+    const wasMissing = !viewer && missingFont();
     state = snapshot;
+    if (!viewer && !wasMissing && missingFont()) notify(t('properties.missingFont'));
     serverOffset = snapshot.serverTime - Date.now();
     render();
     fade?.();
@@ -1086,7 +1152,7 @@ async function uploadSettings(file) {
         alarmFormDirty = false;
         shownAlarmId = null;
         acceptState(snapshot);
-        notify(t('settings.restored'));
+        notify(t('settings.restored') + (missingFont() ? ' ' + t('properties.missingFont') : ''));
     } catch (error) { notify(error.message); }
     finally { settingsBusy = false; render(); }
 }
@@ -1146,8 +1212,14 @@ function setConnection(value) {
     renderHighlight();
 }
 
+let firstConnection = true;
+await loadFonts();
 connectBoardEvents({
-    onOpen: () => { state = { ...state, revision: -1 }; },
+    onOpen: () => {
+        state = { ...state, revision: -1 };
+        if (!firstConnection) loadFonts().then(refitFonts);
+        firstConnection = false;
+    },
     onMessage: event => {
         acceptState(JSON.parse(event.data));
         setConnection(true);

@@ -22,7 +22,8 @@ internal sealed record SavedElement(Guid Id, string Kind, double X, double Y, do
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RafflePresentation = null,
     string? BackgroundColor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RaffleDurationSeconds = null,
-    BorderSettings? Border = null, PaddingSettings? Padding = null);
+    BorderSettings? Border = null, PaddingSettings? Padding = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FontId = null);
 internal sealed record BoardBackupState(CanvasSettings Canvas, Element[] Elements, Dictionary<Guid, ImageData> Images, Scene[] Scenes);
 
 public sealed class BoardArchiveException(string errorKey) : Exception(errorKey)
@@ -74,7 +75,8 @@ public static class BoardArchive
                 element.CountdownText, element.Playback?.Speed ?? 45,
                 element.ClockHourFormat, element.ClockShowSeconds,
                 element.Kind == "script" ? ScriptName(element.Id) : null, element.AutoFit, element.RaffleButton,
-                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border, element.Padding)).ToArray(),
+                element.RafflePresentation, element.BackgroundColor, element.RaffleDurationSeconds, element.Border, element.Padding,
+                element.Kind == "image" ? null : element.FontId)).ToArray(),
             backup.Scenes.Select(scene => new SavedScene(scene.Id, scene.Name, scene.Elements,
                 scene.Mode, scene.Seconds, scene.FadeMs == 0 ? "Cut" : "Fade", scene.FadeMs)).ToArray());
         using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
@@ -333,7 +335,7 @@ public static class BoardArchive
                 || !new ElementPatch(saved.X, saved.Y, saved.Width, saved.Height, saved.Text,
                     saved.FontSize, saved.Color, saved.Align, saved.Visible, saved.CountdownText,
                     saved.ClockHourFormat, saved.ClockShowSeconds, BackgroundColor: saved.BackgroundColor,
-                    Border: saved.Border, Padding: saved.Padding).IsValid()
+                    Border: saved.Border, Padding: saved.Padding, FontId: saved.FontId).IsValid()
                 || !FitsCanvas(saved.X, saved.Y, saved.Width, saved.Height, canvas)
                 || !double.IsFinite(saved.ScriptSpeed) || saved.ScriptSpeed is < 5 or > 300)
                 throw new BoardArchiveException("errors.settingsFileFormat");
@@ -350,6 +352,7 @@ public static class BoardArchive
                 BackgroundColor: saved.BackgroundColor ?? "transparent",
                 RaffleDurationSeconds: saved.RaffleDurationSeconds)
                 {
+                    FontId = saved.FontId ?? FontCatalog.DefaultId,
                     Border = saved.Border ?? BorderSettings.ForElement(saved.Kind),
                     Padding = saved.Padding ?? new(0, 0, 0, 0)
                 });

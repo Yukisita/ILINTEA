@@ -40,7 +40,7 @@ export function createAutoFitter() {
                 return;
             }
             const timer = alarm ? alarmFitSample(element, alarm) : '';
-            const key = JSON.stringify([element.kind, element.width, element.height, element.padding, element.align, locale, enabled,
+            const key = JSON.stringify([element.kind, element.width, element.height, element.padding, element.align, locale, enabled, node.style.fontFamily,
                 enabled ? null : element.fontSize,
                 element.kind === 'text' || raffle ? element.text : null,
                 element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,

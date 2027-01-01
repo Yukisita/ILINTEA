@@ -316,6 +316,7 @@ internal static class BoardArchiveTests
             Equal(element.Id, scene.Elements.Single());
             Equal("", element.Text);
             Equal(64, element.FontSize);
+            Equal("noto-sans-jp", element.FontId);
             Equal(10, element.X);
             Equal(20, element.Y);
             Equal(200, element.Width);
@@ -452,6 +453,152 @@ internal static class BoardArchiveTests
             var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
             Equal(patch.Border, restored.Border);
             Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
+        });
+
+        await Run("Font catalog only serves startup files with valid containers and known IDs", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-test-");
+            try
+            {
+                var source = Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf");
+                var bytes = await File.ReadAllBytesAsync(source);
+                var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                var path = Path.Combine(directory.FullName, "test.ttf");
+                await File.WriteAllBytesAsync(path, bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                Assert(catalog.Contains(id), "Valid TTF was not detected");
+                var entry = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())![0]!;
+                Equal("Noto Sans JP", entry["name"]!.GetValue<string>());
+                Equal("100 900", entry["weight"]!.GetValue<string>());
+                Assert(!catalog.Contains("../test.ttf"), "A file path was accepted");
+                await File.WriteAllBytesAsync(path, bytes[..64]);
+                Assert(catalog.Contains(id), "Changing a file changed the startup catalog");
+                var invalid = FontCatalog.Load(directory.FullName);
+                Assert(!invalid.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes[..64]))),
+                    "Truncated TTF was accepted");
+                Assert(FontCatalog.Load(Path.GetDirectoryName(source)!).Contains("noto-sans-jp"), "Missing default");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+
+        await Run("Font catalog rejects empty tables, corrupt font data and invalid compressed payloads", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-validation-");
+            try
+            {
+                var ttf = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf"));
+                var corrupt = (byte[])ttf.Clone();
+                int tableOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corrupt.AsSpan(20));
+                corrupt[tableOffset] ^= 0xFF;
+                var woff = FontFixtures.AsWoff(ttf);
+                var woff2 = FontFixtures.AsWoff2(ttf);
+                var corruptWoff = (byte[])woff.Clone();
+                int compressedOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corruptWoff.AsSpan(48));
+                corruptWoff[compressedOffset] ^= 0xFF;
+                var valid = new[] { ("valid.ttf", ttf), ("valid.woff", woff), ("valid.woff2", woff2) };
+                var invalid = new[] {
+                    ("empty.ttf", FontFixtures.EmptySfnt()), ("corrupt.ttf", corrupt),
+                    ("corrupt.woff", corruptWoff), ("corrupt.woff2", FontFixtures.AsWoff2(ttf, true)),
+                    ("wrong.otf", woff), ("truncated.woff2", woff2[..64])
+                };
+                foreach (var (name, bytes) in valid.Concat(invalid))
+                    await File.WriteAllBytesAsync(Path.Combine(directory.FullName, name), bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                foreach (var (name, bytes) in valid)
+                    Assert(catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Valid {name} was rejected");
+                foreach (var (name, bytes) in invalid.Where(f => f.Item1 != "wrong.otf"))
+                    Assert(!catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Invalid {name} was accepted");
+                // A mislabelled file has the same hash as the valid WOFF, so
+                // test the extension mismatch separately.
+                Assert(!FontValidation.TryValidate(woff, ".otf", 32 * 1024 * 1024, out _), "An incorrect extension was accepted");
+                Assert(FontValidation.TryValidate(ttf, ".otf", 32 * 1024 * 1024, out var family), "OpenType with TrueType outlines was rejected");
+                Equal("Noto Sans JP", family.Family);
+                Assert(family.Style is null, "A variable font should not be labelled with a fixed style");
+                Equal("100 900", family.Weight);
+                var entries = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())!.AsArray();
+                Equal(valid.Length, entries.Count);
+                foreach (var entry in entries)
+                {
+                    Equal("Noto Sans JP", entry!["name"]!.GetValue<string>());
+                    Equal("100 900", entry["weight"]!.GetValue<string>());
+                }
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+        await Run("Font family names prefer typographic families and Japanese names, with safe fallbacks", () =>
+        {
+            var table = FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy Thin")),
+                (3, 1, 0x0409, 16, Encoding.BigEndianUnicode.GetBytes("Example")),
+                (3, 1, 0x0411, 16, Encoding.BigEndianUnicode.GetBytes("サンプル")));
+            Equal("サンプル", FontNames.ReadFamilyName(table));
+            Equal("Bold", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Regular")),
+                (3, 1, 0x0409, 17, Encoding.BigEndianUnicode.GetBytes("Bold")))));
+            Equal("Italic", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Italic")))));
+            Equal("Legacy", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy")),
+                (3, 1, 0x0411, 16, new byte[] { 0xd8, 0x00 }))));
+            Equal("Mac Family", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (1, 0, 0, 1, Encoding.ASCII.GetBytes("Mac Family")))));
+            Assert(FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 4, Encoding.BigEndianUnicode.GetBytes("Full Name")),
+                (3, 1, 0x0411, 1, Encoding.BigEndianUnicode.GetBytes("bad\u0000name")))) is null,
+                "Missing or unusable family name should fall back to the filename");
+            return Task.CompletedTask;
+        });
+
+        await Run("Variable font weight ranges use the wght axis and ignore invalid or missing ranges", () =>
+        {
+            var table = new byte[56];
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(0), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), 16);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(6), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(8), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(10), 20);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(14), 12);
+            "wdth"u8.CopyTo(table.AsSpan(16));
+            "wght"u8.CopyTo(table.AsSpan(36));
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(40), 200 * 65536 + 32768);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(44), 400 * 65536);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(48), 800 * 65536);
+            Equal("200.5 800", FontValidation.ReadWeightRange(table));
+
+            Assert(FontValidation.ReadWeightRange(table.AsSpan(0, 55)) is null, "Truncated axis was accepted");
+            var invalidStride = (byte[])table.Clone();
+            BinaryPrimitives.WriteUInt16BigEndian(invalidStride.AsSpan(10), 0);
+            Assert(FontValidation.ReadWeightRange(invalidStride) is null, "Invalid axis record size was accepted");
+            var invalidRange = (byte[])table.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 1001 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Out-of-range CSS weight was accepted");
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 100 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Reversed weight range was accepted");
+            var duplicateAxis = (byte[])table.Clone();
+            table.AsSpan(36, 20).CopyTo(duplicateAxis.AsSpan(16));
+            Assert(FontValidation.ReadWeightRange(duplicateAxis) is null, "Duplicate weight axes were accepted");
+            "opsz"u8.CopyTo(table.AsSpan(36));
+            Assert(FontValidation.ReadWeightRange(table) is null, "A non-weight axis was used");
+            Assert(FontValidation.ReadWeightRange([]) is null, "A missing table was used");
+            return Task.CompletedTask;
+        });
+
+        await Run("Font selection survives ZIP restore without font files", async () =>
+        {
+            var board = new BoardStore();
+            var text = board.Add("text")!;
+            Equal("noto-sans-jp", text.FontId);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                FontId: new string('A', 64));
+            Assert(patch.IsValid(), "Valid font ID rejected");
+            Assert(!(patch with { FontId = "../fonts/file.ttf" }).IsValid(), "Invalid font ID accepted");
+            board.Update(text.Id, patch);
+            using var saved = new MemoryStream(await SaveAsync(board));
+            using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+                Equal("settings.json", zip.Entries.Single().FullName);
+            saved.Position = 0;
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.FontId, restored.FontId);
         });
 
         await Run("Element and button padding are independent and survive archive restore", async () =>

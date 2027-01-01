@@ -255,6 +255,7 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
                 Height = patch.Height ?? current.Height,
                 Text = patch.Text ?? current.Text,
                 FontSize = patch.FontSize ?? current.FontSize,
+                FontId = current.Kind == "image" ? current.FontId : patch.FontId ?? current.FontId,
                 AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
                 BackgroundColor = patch.BackgroundColor ?? current.BackgroundColor,

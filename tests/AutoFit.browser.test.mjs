@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,13 @@ catch { /* The dependency-free unit tests still run without a browser. */ }
 
 test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 90_000 }, async t => {
     const root = fileURLToPath(new URL('../src/ILINTEA/wwwroot/', import.meta.url));
+    const fontBytes = await readFile(new URL('../src/ILINTEA/fonts/NotoSansJP-VariableFont_wght.ttf', import.meta.url));
+    const defaultFont = 'noto-sans-jp';
+    const alternateFont = createHash('sha256').update(fontBytes).digest('hex').toUpperCase();
+    const fontCatalog = [
+        { id: defaultFont, name: 'Noto Sans JP', weight: '100 900' },
+        { id: alternateFont, name: 'Test font', weight: '200 800' }
+    ];
     const server = createServer(async (request, response) => {
         try {
             const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -84,7 +92,7 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const now = Date.now();
-    const base = { border: { enabled: false, color: '#ffffff', width: 2 }, x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true };
+    const base = { border: { enabled: false, color: '#ffffff', width: 2 }, x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true, fontId: defaultFont };
     const board = { revision: 0, canvas: { width: 1920, height: 1080, aspectRatio: '16:9', backgroundColor: '#000000' }, elements: [
         { ...base, id: 'text', kind: 'text', text: '日本語の文字サイズ\nEnglish 123' },
         { ...base, id: 'clock', kind: 'clock', x: 880, y: 24, width: 368, height: 88, align: 'right', clockHourFormat: 24, clockShowSeconds: true },
@@ -120,6 +128,13 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         let json;
         if (pathname === '/api/board') json = JSON.parse(snapshot());
         else if (pathname === '/api/app-info') json = { version: 'test' };
+        else if (pathname === '/api/fonts' && request.method() === 'GET') json = fontCatalog;
+        else if (request.method() === 'GET' && fontCatalog.some(font => pathname === '/api/fonts/' + font.id)) {
+            // Both IDs use the bundled bytes; the switch test adjusts the alternate
+            // face metrics in the browser without requiring another font file.
+            await route.fulfill({ contentType: 'font/ttf', body: fontBytes });
+            return;
+        }
         else if (pathname === '/api/canvas' && request.method() === 'PATCH') {
             const { aspectRatio } = request.postDataJSON();
             const [x, y] = aspectRatio.split(':').map(Number);
@@ -155,6 +170,61 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         // the enclosing viewport and message, which actually clip their contents.
         return targets.filter(target => getComputedStyle(target).overflow === 'hidden')
             .every(target => target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight);
+    });
+
+    const textSurfaces = [[editor, 'stage'], [editor, 'program-stage'], [viewer, 'stage']];
+    const waitForFont = async (page, id, stage, fontId) => {
+        await page.waitForFunction(({ selector, family }) => {
+            const node = document.querySelector(selector);
+            const primary = node && getComputedStyle(node).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+            return primary === family && [...document.fonts].some(face => face.family === family && face.status === 'loaded');
+        }, { selector: selector(id, stage), family: 'ilintea-' + fontId });
+        // Let the loadingdone listener clear the auto-fit cache before measuring.
+        await page.evaluate(async () => {
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+    };
+    await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, defaultFont)));
+
+    await t.test('Font selection refits text in Preview, Program and the viewer', async () => {
+        const original = structuredClone(board.elements.find(element => element.id === 'text'));
+        try {
+            await apply('text', { text: 'MMMMMMMMMMMM', width: 520, height: 220, autoFit: true });
+            await editor.locator(selector('text')).click();
+            assert.equal(await editor.locator('#font-id').inputValue(), defaultFont);
+            const before = await size(editor, 'text');
+            for (const [page, stage] of textSurfaces) await waitSize(page, 'text', before, stage);
+
+            // Use the real FontFace loader with intentionally different metrics.
+            // This makes the re-fit assertion independent of OS-installed fonts.
+            for (const page of [editor, viewer]) await page.evaluate(({ defaultFont, alternateFont }) => {
+                const face = fontId => [...document.fonts].find(item => item.family === 'ilintea-' + fontId);
+                if (face(defaultFont)?.weight !== '100 900') throw new Error('Default weight range was not registered');
+                const alternate = face(alternateFont);
+                if (alternate?.weight !== '200 800') throw new Error('Alternate weight range was not registered');
+                alternate.sizeAdjust = '200%';
+                if (alternate.sizeAdjust !== '200%') throw new Error('FontFace size-adjust is unavailable');
+            }, { defaultFont, alternateFont });
+
+            await editor.locator('#font-id').selectOption(alternateFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, alternateFont)));
+            const changed = await size(editor, 'text');
+            assert.ok(changed < before, 'Larger font metrics should reduce the fitted size');
+            assert.equal(board.elements.find(element => element.id === 'text').fontId, alternateFont);
+            assert.equal(board.elements.find(element => element.id === 'text').fontSize, original.fontSize);
+            for (const [page, stage] of textSurfaces) {
+                await waitSize(page, 'text', changed, stage);
+                assert.ok(await fits(page, 'text', stage));
+            }
+
+            await editor.locator('#font-id').selectOption(defaultFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, defaultFont)));
+            for (const [page, stage] of textSurfaces) await waitSize(page, 'text', before, stage);
+            assert.equal(board.elements.find(element => element.id === 'text').fontId, defaultFont);
+        } finally {
+            await apply('text', original);
+        }
     });
 
     await t.test('Borders preserve bounds and auto-fit on all three surfaces', async () => {
