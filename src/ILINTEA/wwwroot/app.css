@@ -217,6 +217,7 @@ body:not(.viewer) #stage .element.selected { outline: 3px solid var(--accent); }
 #program-stage { pointer-events: none; user-select: none; }
 
 #raffle-form p { margin: 4px 0; }
+#raffle-admin-action { margin-top: 4px; }
 .raffle-roster-summary { font-size: var(--control-font-size); overflow-wrap: anywhere; }
 .raffle-setting-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 4px;

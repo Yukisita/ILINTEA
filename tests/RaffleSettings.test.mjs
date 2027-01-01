@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRaffleSettings } from '../src/ILINTEA/wwwroot/raffle-settings.js';
 
-function setup(t, request) {
+function setup(t, request, send) {
     const nodes = new Map();
     const makeNode = () => ({
         children: [],
@@ -22,7 +22,7 @@ function setup(t, request) {
         return nodes.get(id);
     };
     const settings = createRaffleSettings({
-        $, request, t: (key, values) => `${key} ${JSON.stringify(values)}`,
+        $, request, send, t: (key, values) => `${key} ${JSON.stringify(values)}`,
         bindFilePicker() {},
         acceptState: element => settings.render(element, true, [element])
     });
@@ -109,4 +109,93 @@ test('allows setting a shared duration and switching presentation before a CSV i
     assert.equal(presentation.disabled, true);
     assert.equal(duration.disabled, true);
     assert.equal(requests, 2);
+});
+
+test('admin action follows the hidden raffle phase and ignores repeated clicks and stale selections', async t => {
+    const calls = [];
+    let complete;
+    const { $, settings } = setup(t, async () => {}, (...args) => {
+        calls.push(args);
+        return new Promise(resolve => { complete = resolve; });
+    });
+    const element = { id: 'raffle', kind: 'raffle', visible: false };
+    const snapshot = (phase, id, drawId = 'draw') => ({
+        ...element, raffle: { id, phase, drawId, candidateCount: 2, winnerCount: 1 }
+    });
+    const action = $('raffle-admin-action');
+    settings.render(element, true, [element]);
+    assert.equal(action.disabled, true);
+    const ready = snapshot('ready', 'ready', null);
+    settings.render(ready, false, [ready]);
+    assert.equal(action.disabled, true);
+    settings.render(ready, true, [ready]);
+    assert.equal(action.disabled, false);
+    assert.match(action.textContent, /^raffle.start /);
+    const starting = action.click();
+    action.click();
+    settings.render(null, true, [ready]);
+    settings.render(ready, true, [ready]);
+    assert.equal(action.disabled, true);
+    action.click();
+    assert.deepEqual(calls, [['raffle', 'ready', 'start']]);
+    const drawing = snapshot('shuffling', 'draw');
+    settings.render(drawing, true, [drawing]);
+    complete();
+    await starting;
+    assert.equal(action.disabled, true);
+    assert.match(action.textContent, /^raffle.phase.shuffling /);
+    const stopped = snapshot('stopped', 'stopped');
+    settings.render(stopped, true, [stopped]);
+    assert.equal(action.disabled, false);
+    assert.match(action.textContent, /^raffle.reveal /);
+    assert.equal($('raffle-pick-file').disabled, true);
+    const revealing = action.click();
+    const revealed = snapshot('revealed', 'revealed');
+    settings.render(revealed, true, [revealed]);
+    complete();
+    await revealing;
+    assert.match(action.textContent, /^raffle.next /);
+    assert.equal(action.disabled, true);
+    action.click();
+    settings.render(null, true, [revealed]);
+    settings.render(revealed, true, [revealed]);
+    assert.equal(action.disabled, true);
+    assert.deepEqual(calls, [['raffle', 'ready', 'start'], ['raffle', 'stopped', 'reveal']]);
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    assert.equal(action.disabled, false);
+    const resetting = action.click();
+    settings.render(snapshot('ready', 'new-ready', null), true, [snapshot('ready', 'new-ready', null)]);
+    complete();
+    await resetting;
+    assert.deepEqual(calls.at(-1), ['raffle', 'revealed', 'next']);
+    assert.match(action.textContent, /^raffle.start /);
+    assert.equal(action.disabled, false);
+});
+
+test('automatic full-name reveal is protected even when another element is selected', async t => {
+    const { $, settings } = setup(t, async () => {}, async () => {
+        assert.fail('A second draw was started too soon');
+    });
+    const drawing = { id: 'raffle', kind: 'raffle', visible: false,
+        raffle: { id: 'draw', drawId: 'draw', phase: 'shuffling' } };
+    const revealed = { ...drawing, raffle: { ...drawing.raffle, id: 'result', phase: 'revealed' } };
+    settings.render(null, true, [drawing]);
+    settings.render(null, true, [revealed]);
+    settings.render(revealed, true, [revealed]);
+    const action = $('raffle-admin-action');
+    assert.equal(action.disabled, true);
+    assert.match(action.textContent, /^raffle.next /);
+    action.click();
+    settings.render(null, true, []);
+});
+
+test('admin action errors leave the current raffle available for retry', async t => {
+    const { $, settings } = setup(t, async () => {}, async () => { throw new Error('request failed'); });
+    const element = { id: 'raffle', kind: 'raffle', visible: false,
+        raffle: { id: 'ready', phase: 'ready' } };
+    settings.render(element, true, [element]);
+    const action = $('raffle-admin-action');
+    await action.click();
+    assert.equal(action.disabled, false);
+    assert.equal($('raffle-config-error').textContent, 'request failed');
 });

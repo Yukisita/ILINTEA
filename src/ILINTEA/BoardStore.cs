@@ -74,13 +74,19 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
-    internal BoardSnapshot? ControlRaffle(Guid elementId, Guid id, string action)
+    /// <summary>抽選の現在の状態に応じて操作を実行します。</summary>
+    /// <param name="elementId">抽選要素のID。</param>
+    /// <param name="id">操作対象の抽選状態ID。</param>
+    /// <param name="action">抽選操作。</param>
+    /// <param name="allowHidden">非表示状態でも操作を許可するか。</param>
+    internal BoardSnapshot? ControlRaffle(Guid elementId, Guid id, string action, bool allowHidden = false)
     {
         lock (gate)
         {
             var now = clock.GetUtcNow();
             var element = elements.Find(item => item.Id == elementId);
-            if (element is not { Visible: true } || element.DisplaySchedule?.At > now ||
+            if (element is not { Kind: "raffle" } ||
+                (!allowHidden && (!element.Visible || element.DisplaySchedule?.At > now)) ||
                 !raffles.TryGetValue(elementId, out var raffle)) return null;
             var delay = raffle.Control(id, action, now, element.RafflePresentation,
                 element.RaffleDurationSeconds ?? Raffle.DefaultDurationSeconds);

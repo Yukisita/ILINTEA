@@ -1,8 +1,9 @@
-const actionForPhase = { ready: 'start', stopped: 'reveal', revealed: 'next' };
+export const actionForPhase = { ready: 'start', stopped: 'reveal', revealed: 'next' };
 const initialIntervalMs = 125;
 const finalIntervalMs = 445;
 const revealMoveMs = 420;
 const revealFadeMs = 600;
+export const nextDrawDelayMs = revealMoveMs + revealFadeMs;
 let nameSegmenter;
 
 function isFullShuffle(snapshot, presentation) {
@@ -194,7 +195,7 @@ export function createRaffleDisplay(content, buttonBox, {
                 nextDrawTimer = setTimeout(() => {
                     nextDrawTimer = undefined;
                     updateButton();
-                }, revealMoveMs + revealFadeMs);
+                }, nextDrawDelayMs);
             }
         }
         snapshot = next;

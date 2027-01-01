@@ -1,8 +1,13 @@
-export function createRaffleSettings({ $, request, acceptState, t, bindFilePicker, elementIsVisible, confirm }) {
+import { actionForPhase, nextDrawDelayMs } from './raffle.js?v=raffle-admin-1';
+
+export function createRaffleSettings({ $, request, acceptState, t, bindFilePicker, elementIsVisible, confirm, send }) {
     const count = $('raffle-winner-count');
     const presentation = $('raffle-presentation');
     const duration = $('raffle-duration');
+    const action = $('raffle-admin-action');
     const previews = new Map();
+    const pending = new Set();
+    const drawStates = new Map();
     let displayedPreview;
     let selection = null;
     let connected = false;
@@ -19,7 +24,39 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
     }
 
     function canEdit(current) {
-        return !!current && connected && !current.busy && !isLocked(current);
+        return !!current && connected && !pending.has(current.element.id) && !isLocked(current);
+    }
+
+    function canOperate(current) {
+        const raffle = current?.element.raffle;
+        return connected && !!raffle?.id && !!actionForPhase[raffle.phase] &&
+            !pending.has(current.element.id) && drawStates.get(current.element.id)?.timer === undefined;
+    }
+
+    function trackDrawStates(elements) {
+        const active = new Set();
+        for (const { id, raffle } of elements) {
+            if (!raffle) continue;
+            active.add(id);
+            const previous = drawStates.get(id);
+            if (previous?.raffle.id === raffle.id) continue;
+            clearTimeout(previous?.timer);
+            const current = { raffle };
+            drawStates.set(id, current);
+            if (raffle.phase === 'revealed' && raffle.drawId && previous?.raffle.drawId === raffle.drawId &&
+                (previous.raffle.phase === 'stopped' || previous.raffle.phase === 'shuffling')) {
+                // Keep the same double-click protection as the presenter button.
+                current.timer = setTimeout(() => {
+                    current.timer = undefined;
+                    renderControls();
+                }, nextDrawDelayMs);
+            }
+        }
+        for (const [id, current] of drawStates) {
+            if (active.has(id)) continue;
+            clearTimeout(current.timer);
+            drawStates.delete(id);
+        }
     }
 
     function currentPreview(element) {
@@ -63,6 +100,9 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
         count.disabled = !editable || !raffle;
         presentation.disabled = !editable;
         duration.disabled = !editable;
+        action.disabled = !canOperate(selection);
+        action.textContent = t(raffle?.phase === 'shuffling' ? 'raffle.phase.shuffling'
+            : `raffle.${actionForPhase[raffle?.phase] ?? 'start'}`);
         if (!selection.busy) {
             presentation.value = element.rafflePresentation ?? 'shuffle';
             duration.value = String(element.raffleDurationSeconds ?? 3);
@@ -82,17 +122,20 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
     }
 
     async function run(current, action) {
+        const id = current.element.id;
+        pending.add(id);
         current.busy = true;
         current.error = '';
         renderControls();
         try { await action(); }
         catch (error) { current.error = error.message; }
         finally {
+            pending.delete(id);
             current.busy = false;
             if (selection === current) {
                 resetCount(current);
-                renderControls();
             }
+            renderControls();
         }
     }
 
@@ -162,6 +205,12 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
     }
 
     count.addEventListener('change', changeCount);
+    action.addEventListener('click', () => {
+        const current = selection;
+        if (!canOperate(current)) return;
+        const { id, raffle } = current.element;
+        return run(current, () => send(id, raffle.id, actionForPhase[raffle.phase]));
+    });
     presentation.addEventListener('change', () => {
         const current = selection;
         if (!current) return;
@@ -201,6 +250,7 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
     return {
         render(element, isConnected, elements) {
             connected = isConnected;
+            trackDrawStates(elements);
             for (const id of previews.keys()) {
                 if (!elements.some(item => item.id === id)) previews.delete(id);
             }

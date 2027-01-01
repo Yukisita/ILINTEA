@@ -109,6 +109,8 @@ raffleRoutes.MapPut("/duration", (BoardStore board, Guid elementId, int seconds,
         : Results.BadRequest(I18n.Error("raffle.invalidDuration")));
 raffleRoutes.MapPost("/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
     RaffleResult(board.ControlRaffle(elementId, id, action)));
+raffleRoutes.MapPost("/admin/{id:guid}/{action}", (BoardStore board, Guid elementId, Guid id, string action) =>
+    RaffleResult(board.ControlRaffle(elementId, id, action, allowHidden: true)));
 app.MapPost("/api/highlight", (BoardStore board) => board.HighlightScreen());
 app.MapDelete("/api/highlight/{id:guid}", (Guid id, BoardStore board) =>
 {
