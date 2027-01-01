@@ -112,6 +112,7 @@ test('allows setting a shared duration and switching presentation before a CSV i
 });
 
 test('admin action follows the hidden raffle phase and ignores repeated clicks and stale selections', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const calls = [];
     let complete;
     const { $, settings } = setup(t, async () => {}, (...args) => {
@@ -161,15 +162,34 @@ test('admin action follows the hidden raffle phase and ignores repeated clicks a
     settings.render(revealed, true, [revealed]);
     assert.equal(action.disabled, true);
     assert.deepEqual(calls, [['raffle', 'ready', 'start'], ['raffle', 'stopped', 'reveal']]);
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    t.mock.timers.tick(1020);
     assert.equal(action.disabled, false);
     const resetting = action.click();
-    settings.render(snapshot('ready', 'new-ready', null), true, [snapshot('ready', 'new-ready', null)]);
+    const newReady = snapshot('ready', 'new-ready', null);
+    settings.render(newReady, true, [newReady]);
     complete();
     await resetting;
     assert.deepEqual(calls.at(-1), ['raffle', 'revealed', 'next']);
     assert.match(action.textContent, /^raffle.start /);
+    assert.equal(action.disabled, true);
+    t.mock.timers.tick(50);
+    action.click();
+    assert.deepEqual(calls.at(-1), ['raffle', 'revealed', 'next']);
+    // Selecting another element or receiving a new ready ID must not unlock the button early.
+    const edited = snapshot('ready', 'edited-ready', null);
+    settings.render(null, true, [newReady]);
+    settings.render(edited, true, [edited]);
+    assert.equal(action.disabled, true);
+    t.mock.timers.tick(969);
+    action.click();
+    assert.deepEqual(calls.at(-1), ['raffle', 'revealed', 'next']);
+    assert.equal(action.disabled, true);
+    t.mock.timers.tick(1);
     assert.equal(action.disabled, false);
+    const nextDraw = action.click();
+    assert.deepEqual(calls.at(-1), ['raffle', 'edited-ready', 'start']);
+    complete();
+    await nextDraw;
 });
 
 test('automatic full-name reveal is protected even when another element is selected', async t => {

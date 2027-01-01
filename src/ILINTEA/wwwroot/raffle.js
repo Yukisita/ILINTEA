@@ -3,8 +3,16 @@ const initialIntervalMs = 125;
 const finalIntervalMs = 445;
 const revealMoveMs = 420;
 const revealFadeMs = 600;
-export const nextDrawDelayMs = revealMoveMs + revealFadeMs;
+const nextDrawDelayMs = revealMoveMs + revealFadeMs;
 let nameSegmenter;
+
+export function raffleActionDelay(previous, next) {
+    // Prevent a second click from clearing the result or starting the next draw.
+    if (next?.phase === 'ready' && previous?.phase === 'revealed') return nextDrawDelayMs;
+    if (next?.phase === 'revealed' && next.drawId && previous?.drawId === next.drawId &&
+        (previous.phase === 'stopped' || previous.phase === 'shuffling')) return nextDrawDelayMs;
+    return 0;
+}
 
 function isFullShuffle(snapshot, presentation) {
     return !snapshot || snapshot.phase === 'ready' ? presentation === 'shuffle-full' : snapshot.isFullShuffle === true;
@@ -186,16 +194,16 @@ export function createRaffleDisplay(content, buttonBox, {
             !shuffleChanged;
         if (next?.phase === 'shuffling' && next.id !== snapshot?.id)
             shuffleStartedAt = now() - Math.max(0, serverNow() - next.startsAt);
-        if (stateChanged) {
+        // Editing a ready raffle may replace its state ID; keep any active click protection.
+        if (stateChanged && !(snapshot?.phase === 'ready' && next?.phase === 'ready')) {
             clearTimeout(nextDrawTimer);
             nextDrawTimer = undefined;
-            // A second click on the same button must not clear the just-revealed result.
-            if (interactive && next?.phase === 'revealed' && snapshot?.drawId === next.drawId &&
-                (snapshot?.phase === 'stopped' || snapshot?.phase === 'shuffling')) {
+            const delay = raffleActionDelay(snapshot, next);
+            if (interactive && delay) {
                 nextDrawTimer = setTimeout(() => {
                     nextDrawTimer = undefined;
                     updateButton();
-                }, nextDrawDelayMs);
+                }, delay);
             }
         }
         snapshot = next;

@@ -141,6 +141,47 @@ test('raffle presentation handles delayed results, other screens and repeated cl
     assert.deepEqual(actions, ['reveal', 'next']);
 });
 
+test('resetting a revealed raffle cannot immediately start another draw on any existing screen', async t => {
+    const { advance, createScreen } = setup(t);
+    const base = { rosterId: 'roster', effectiveWinnerCount: 1 };
+    const revealed = { ...base, id: 'result', drawId: 'draw', phase: 'revealed', labels: ['Ada'] };
+    const ready = { ...base, id: 'ready', phase: 'ready', characters: ['A'] };
+    const actions = [];
+    const first = createScreen(async (id, action) => {
+        actions.push([id, action]);
+        if (action === 'next') {
+            first.display(ready, true, true);
+            second.display(ready, true, true);
+        }
+    });
+    const second = createScreen(async (id, action) => { actions.push([id, action]); });
+    first.display(revealed, true, true);
+    second.display(revealed, true, true);
+    await first.button.click();
+    assert.equal(first.button.textContent, 'raffle.start');
+    assert.equal(second.button.textContent, 'raffle.start');
+    assert.equal(first.button.disabled, true);
+    assert.equal(second.button.disabled, true);
+    advance(50);
+    await first.button.click();
+    await second.button.click();
+    assert.deepEqual(actions, [['result', 'next']]);
+
+    const edited = { ...ready, id: 'edited-ready' };
+    first.display(edited, true, true);
+    second.display(edited, true, true);
+    advance(1019);
+    assert.equal(first.button.disabled, true);
+    assert.equal(second.button.disabled, true);
+    await first.button.click();
+    assert.deepEqual(actions, [['result', 'next']]);
+    advance(1020);
+    assert.equal(first.button.disabled, false);
+    assert.equal(second.button.disabled, false);
+    await first.button.click();
+    assert.deepEqual(actions, [['result', 'next'], ['edited-ready', 'start']]);
+});
+
 test('partial shuffle randomly chooses candidates and then one grapheme from each chosen name', t => {
     const { advance, createScreen } = setup(t);
     const screen = createScreen();

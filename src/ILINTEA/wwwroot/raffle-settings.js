@@ -1,4 +1,4 @@
-import { actionForPhase, nextDrawDelayMs } from './raffle.js?v=raffle-admin-1';
+import { actionForPhase, raffleActionDelay } from './raffle.js?v=raffle-admin-2';
 
 export function createRaffleSettings({ $, request, acceptState, t, bindFilePicker, elementIsVisible, confirm, send }) {
     const count = $('raffle-winner-count');
@@ -40,16 +40,19 @@ export function createRaffleSettings({ $, request, acceptState, t, bindFilePicke
             active.add(id);
             const previous = drawStates.get(id);
             if (previous?.raffle.id === raffle.id) continue;
+            if (previous?.raffle.phase === 'ready' && raffle.phase === 'ready') {
+                previous.raffle = raffle;
+                continue;
+            }
             clearTimeout(previous?.timer);
             const current = { raffle };
             drawStates.set(id, current);
-            if (raffle.phase === 'revealed' && raffle.drawId && previous?.raffle.drawId === raffle.drawId &&
-                (previous.raffle.phase === 'stopped' || previous.raffle.phase === 'shuffling')) {
-                // Keep the same double-click protection as the presenter button.
+            const delay = raffleActionDelay(previous?.raffle, raffle);
+            if (delay) {
                 current.timer = setTimeout(() => {
                     current.timer = undefined;
                     renderControls();
-                }, nextDrawDelayMs);
+                }, delay);
             }
         }
         for (const [id, current] of drawStates) {

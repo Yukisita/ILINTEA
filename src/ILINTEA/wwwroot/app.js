@@ -9,8 +9,8 @@ import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/d
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=element-fonts-1';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-admin-1';
-import { createRaffleSettings } from '/raffle-settings.js?v=raffle-admin-1';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-admin-2';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-admin-2';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));
