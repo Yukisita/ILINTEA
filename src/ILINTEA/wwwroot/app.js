@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=element-fonts-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-admin-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=fade-input-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -9,8 +9,8 @@ import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/d
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
 import { createAutoFitter } from '/auto-fit.js?v=element-fonts-1';
-import { createRaffleDisplay } from '/raffle.js?v=raffle-button-label';
-import { createRaffleSettings } from '/raffle-settings.js?v=raffle-full-shuffle';
+import { createRaffleDisplay } from '/raffle.js?v=raffle-admin-2';
+import { createRaffleSettings } from '/raffle-settings.js?v=raffle-admin-2';
 
 await initializeI18n();
 preventSamePageNavigation(document.querySelectorAll('.brand, .mode-tabs a'));
@@ -63,6 +63,7 @@ const autoFitter = createAutoFitter();
 const raffleDisplays = new WeakMap();
 const raffleNames = new Map();
 const raffleSettings = viewer ? null : createRaffleSettings({ $, request, acceptState, t, bindFilePicker,
+    send: (elementId, id, action) => sendRaffleAction(elementId, id, action, true),
     elementIsVisible, confirm: message => window.confirm(message) });
 const kinds = { text: 'kind.text', clock: 'kind.clock', image: 'kind.image', script: 'kind.script',
     alarm: 'kind.alarm', raffle: 'kind.raffle' };
@@ -1096,9 +1097,9 @@ function acceptState(snapshot) {
 
 async function refreshBoard() { acceptState(await request('/api/board')); }
 
-async function sendRaffleAction(elementId, id, action) {
+async function sendRaffleAction(elementId, id, action, admin = false) {
     try {
-        acceptState(await request(`/api/raffle/${elementId}/${id}/${action}`, { method: 'POST' }));
+        acceptState(await request(`/api/raffle/${elementId}/${admin ? 'admin/' : ''}${id}/${action}`, { method: 'POST' }));
     } catch (error) {
         if (error.status !== 409) throw error;
         await refreshBoard();

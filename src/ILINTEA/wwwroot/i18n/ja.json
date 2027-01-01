@@ -59,7 +59,7 @@
   "raffle.invalidDuration": "演出時間は1〜15秒で設定してください。",
   "raffle.invalidPresentation": "抽選の演出を選び直してください。",
   "raffle.duplicates": "同じ表示名が{count}種類あります。それぞれ別の口として抽選します。",
-  "raffle.configLocked": "出演者側で「結果発表」を押すと、設定を変更できます。",
+  "raffle.configLocked": "「結果発表」を押すと、設定を変更できます。",
   "raffle.configLockedFull": "抽選が終了すると、設定を変更できます。",
   "raffle.confirmWinnerCount": "抽選が表示中です。当選人数を{count}人に変更しますか？",
   "raffle.start": "抽選",

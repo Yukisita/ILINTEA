@@ -1049,6 +1049,101 @@ Run("Scene copies can be edited and removed without changing the original", () =
     Equal(null, board.Add("clock", sceneId: copy.Id));
 });
 
+foreach (var presentation in new[] { "shuffle", Raffle.Countdown, Raffle.FullShuffle })
+{
+    Run($"Admin raffle controls preserve the hidden draw flow ({presentation})", () =>
+    {
+        var clock = new SceneClock();
+        var board = new BoardStore(clock);
+        var id = board.Add("raffle")!.Id;
+        Element Current() => board.Snapshot().Elements.Single(e => e.Id == id);
+        RaffleSnapshot Draw() => Current().Raffle!;
+        var roster = new RaffleCsv([new("Ada", [new("A", 0)]), new("Mei", [new("M", 0)])], ["A", "M"]);
+        Equal(null, board.ControlRaffle(id, Guid.NewGuid(), "start", allowHidden: true));
+        board.ConfigureRaffle(id, null, roster, 2);
+        board.ConfigureRafflePresentation(id, Draw().Id, presentation, durationSeconds: 3);
+        var ready = Draw();
+        Assert(!Current().Visible, "New raffle was displayed");
+        Equal(null, board.ControlRaffle(id, ready.Id, "start"));
+        Equal(null, board.ControlRaffle(id, ready.Id, "reveal", allowHidden: true));
+        var successes = Enumerable.Range(0, 8).AsParallel()
+            .Count(_ => board.ControlRaffle(id, ready.Id, "start", allowHidden: true) is not null);
+        Equal(1, successes);
+        var drawing = Draw();
+        Equal("shuffling", drawing.Phase);
+        Equal(clock.GetUtcNow().AddSeconds(3).ToUnixTimeMilliseconds(), drawing.StopsAt);
+        Equal(null, board.ControlRaffle(id, drawing.Id, "reveal", allowHidden: true));
+        Equal(null, board.ControlRaffle(id, drawing.Id, "stop", allowHidden: true));
+        Assert(!Current().Visible, "Starting displayed the raffle");
+        board.Update(id, Patch() with { Visible = true });
+        Equal(drawing, Draw());
+        board.Update(id, Patch() with { Visible = false });
+        clock.Fire();
+        Assert(SpinWait.SpinUntil(() => Draw().Phase != "shuffling", TimeSpan.FromSeconds(2)),
+            "Raffle did not finish automatically");
+        var finished = Draw();
+        Assert(!Current().Visible, "Automatic stop displayed the raffle");
+        if (presentation != Raffle.FullShuffle)
+        {
+            Equal("stopped", finished.Phase);
+            Equal(null, board.ControlRaffle(id, finished.Id, "reveal"));
+            Assert(board.ControlRaffle(id, finished.Id, "reveal", allowHidden: true) is not null,
+                "Admin could not reveal hidden results");
+            Equal(null, board.ControlRaffle(id, finished.Id, "reveal", allowHidden: true));
+        }
+        var revealed = Draw();
+        Equal("revealed", revealed.Phase);
+        Assert(revealed.Labels!.Order().SequenceEqual(new[] { "Ada", "Mei" }), "Incorrect winners");
+        Assert(!Current().Visible, "Revealing displayed the raffle");
+        board.Update(id, Patch() with { Visible = true });
+        Equal(revealed, Draw());
+        Assert(Current().Visible, "Raffle did not become visible");
+        board.Update(id, Patch() with { Visible = false });
+        Equal(null, board.ControlRaffle(id, revealed.Id, "next"));
+        Assert(board.ControlRaffle(id, revealed.Id, "next", allowHidden: true) is not null,
+            "Admin could not reset hidden results");
+        Equal("ready", Draw().Phase);
+        Equal(null, Draw().Labels);
+        Equal(null, board.ControlRaffle(id, revealed.Id, "next", allowHidden: true));
+        Assert(!Current().Visible, "Reset displayed the raffle");
+        board.Update(id, Patch() with { Visible = true });
+        var next = Draw();
+        successes = Enumerable.Range(0, 8).AsParallel()
+            .Count(i => board.ControlRaffle(id, next.Id, "start", allowHidden: i % 2 == 0) is not null);
+        Equal(1, successes);
+        Equal("shuffling", Draw().Phase);
+        Assert(Current().Visible, "Starting changed the visible raffle");
+    });
+}
+
+Run("Admin raffle controls do not change scheduled displays or other scenes", () =>
+{
+    var clock = new SceneClock();
+    var board = new BoardStore(clock);
+    var id = board.Add("raffle")!.Id;
+    var first = board.Snapshot().Scenes!.Items.Single().Id;
+    var second = board.ControlScenes(new(board.Snapshot().Scenes!.Version, "add", first))!.Scenes!.Items[1].Id;
+    var offAir = board.Add("raffle", sceneId: second)!.Id;
+    var roster = new RaffleCsv([new("Ada", [new("A", 0)])], ["A"]);
+    board.ConfigureRaffle(id, null, roster, 1);
+    board.ConfigureRaffle(offAir, null, roster, 1);
+    board.ScheduleDisplay(id, 10);
+    Element Current(Guid elementId) => board.Snapshot().Elements.Single(e => e.Id == elementId);
+    var scheduled = Current(id);
+    var other = Current(offAir);
+    Equal(null, board.ControlRaffle(id, scheduled.Raffle!.Id, "start"));
+    Equal(null, board.ControlRaffle(offAir, other.Raffle!.Id, "start"));
+    Assert(board.ControlRaffle(id, scheduled.Raffle.Id, "start", allowHidden: true) is not null,
+        "Admin could not start scheduled raffle");
+    Equal(scheduled.DisplaySchedule, Current(id).DisplaySchedule);
+    Equal(scheduled.Visible, Current(id).Visible);
+    Equal(other, Current(offAir));
+    Assert(board.ControlRaffle(offAir, other.Raffle.Id, "start", allowHidden: true) is not null,
+        "Admin could not start off-air raffle");
+    Equal(other.Visible, Current(offAir).Visible);
+    Equal(first, board.Snapshot().Scenes!.Items[board.Snapshot().Scenes!.Current].Id);
+});
+
 passed += await BoardArchiveTests.RunAsync();
 Console.WriteLine($"{passed} tests passed.");
 
