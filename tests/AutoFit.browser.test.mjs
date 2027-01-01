@@ -69,8 +69,8 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     const defaultFont = 'noto-sans-jp';
     const alternateFont = createHash('sha256').update(fontBytes).digest('hex').toUpperCase();
     const fontCatalog = [
-        { id: defaultFont, name: 'Noto Sans JP' },
-        { id: alternateFont, name: 'Test font.ttf' }
+        { id: defaultFont, name: 'Noto Sans JP', weight: '100 900' },
+        { id: alternateFont, name: 'Test font', weight: '200 800' }
     ];
     const server = createServer(async (request, response) => {
         try {
@@ -198,12 +198,14 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
 
             // Use the real FontFace loader with intentionally different metrics.
             // This makes the re-fit assertion independent of OS-installed fonts.
-            for (const page of [editor, viewer]) await page.evaluate(fontId => {
-                const face = [...document.fonts].find(item => item.family === 'ilintea-' + fontId);
-                if (!face) throw new Error('Alternate face was not registered');
-                face.sizeAdjust = '200%';
-                if (face.sizeAdjust !== '200%') throw new Error('FontFace size-adjust is unavailable');
-            }, alternateFont);
+            for (const page of [editor, viewer]) await page.evaluate(({ defaultFont, alternateFont }) => {
+                const face = fontId => [...document.fonts].find(item => item.family === 'ilintea-' + fontId);
+                if (face(defaultFont)?.weight !== '100 900') throw new Error('Default weight range was not registered');
+                const alternate = face(alternateFont);
+                if (alternate?.weight !== '200 800') throw new Error('Alternate weight range was not registered');
+                alternate.sizeAdjust = '200%';
+                if (alternate.sizeAdjust !== '200%') throw new Error('FontFace size-adjust is unavailable');
+            }, { defaultFont, alternateFont });
 
             await editor.locator('#font-id').selectOption(alternateFont);
             await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, alternateFont)));

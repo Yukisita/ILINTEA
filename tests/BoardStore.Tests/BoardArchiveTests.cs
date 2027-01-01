@@ -467,7 +467,9 @@ internal static class BoardArchiveTests
                 await File.WriteAllBytesAsync(path, bytes);
                 var catalog = FontCatalog.Load(directory.FullName);
                 Assert(catalog.Contains(id), "Valid TTF was not detected");
-                Equal("Noto Sans JP", System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())![0]!["name"]!.GetValue<string>());
+                var entry = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())![0]!;
+                Equal("Noto Sans JP", entry["name"]!.GetValue<string>());
+                Equal("100 900", entry["weight"]!.GetValue<string>());
                 Assert(!catalog.Contains("../test.ttf"), "A file path was accepted");
                 await File.WriteAllBytesAsync(path, bytes[..64]);
                 Assert(catalog.Contains(id), "Changing a file changed the startup catalog");
@@ -512,10 +514,14 @@ internal static class BoardArchiveTests
                 Assert(FontValidation.TryValidate(ttf, ".otf", 32 * 1024 * 1024, out var family), "OpenType with TrueType outlines was rejected");
                 Equal("Noto Sans JP", family.Family);
                 Assert(family.Style is null, "A variable font should not be labelled with a fixed style");
+                Equal("100 900", family.Weight);
                 var entries = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())!.AsArray();
                 Equal(valid.Length, entries.Count);
                 foreach (var entry in entries)
+                {
                     Equal("Noto Sans JP", entry!["name"]!.GetValue<string>());
+                    Equal("100 900", entry["weight"]!.GetValue<string>());
+                }
             }
             finally { directory.Delete(recursive: true); }
         });
@@ -540,6 +546,40 @@ internal static class BoardArchiveTests
                 (3, 1, 0x0409, 4, Encoding.BigEndianUnicode.GetBytes("Full Name")),
                 (3, 1, 0x0411, 1, Encoding.BigEndianUnicode.GetBytes("bad\u0000name")))) is null,
                 "Missing or unusable family name should fall back to the filename");
+            return Task.CompletedTask;
+        });
+
+        await Run("Variable font weight ranges use the wght axis and ignore invalid or missing ranges", () =>
+        {
+            var table = new byte[56];
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(0), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), 16);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(6), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(8), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(10), 20);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(14), 12);
+            "wdth"u8.CopyTo(table.AsSpan(16));
+            "wght"u8.CopyTo(table.AsSpan(36));
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(40), 200 * 65536 + 32768);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(44), 400 * 65536);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(48), 800 * 65536);
+            Equal("200.5 800", FontValidation.ReadWeightRange(table));
+
+            Assert(FontValidation.ReadWeightRange(table.AsSpan(0, 55)) is null, "Truncated axis was accepted");
+            var invalidStride = (byte[])table.Clone();
+            BinaryPrimitives.WriteUInt16BigEndian(invalidStride.AsSpan(10), 0);
+            Assert(FontValidation.ReadWeightRange(invalidStride) is null, "Invalid axis record size was accepted");
+            var invalidRange = (byte[])table.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 1001 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Out-of-range CSS weight was accepted");
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 100 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Reversed weight range was accepted");
+            var duplicateAxis = (byte[])table.Clone();
+            table.AsSpan(36, 20).CopyTo(duplicateAxis.AsSpan(16));
+            Assert(FontValidation.ReadWeightRange(duplicateAxis) is null, "Duplicate weight axes were accepted");
+            "opsz"u8.CopyTo(table.AsSpan(36));
+            Assert(FontValidation.ReadWeightRange(table) is null, "A non-weight axis was used");
+            Assert(FontValidation.ReadWeightRange([]) is null, "A missing table was used");
             return Task.CompletedTask;
         });
 

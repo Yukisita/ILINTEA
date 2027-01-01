@@ -6,14 +6,24 @@ namespace ILINTEA;
 internal static class FontNames
 {
     private static readonly Encoding Utf16 = new UnicodeEncoding(true, false, true);
+    /// <summary>指定位置の16ビット符号なし整数を読み取る（ビッグエンディアン）。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="offset">読み取り開始位置。</param>
     private static ushort U16(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt16BigEndian(data[offset..]);
 
-    // Name ID 16 is the typographic family; ID 1 is the legacy family,
-    // which may include a weight even when the font is variable.
+    // 名称ID 1では可変フォントでもウェイト名を含む場合がある。
+    /// <summary>ファミリー名（名ID 16、次に名ID 1）を取得する。</summary>
+    /// <param name="table">nameテーブルのデータ。</param>
     public static string? ReadFamilyName(ReadOnlySpan<byte> table) => ReadName(table, 16, 1);
 
+    /// <summary>スタイル名（名ID 17、次に名ID 2）を取得する。</summary>
+    /// <param name="table">nameテーブルのデータ。</param>
     public static string? ReadStyleName(ReadOnlySpan<byte> table) => ReadName(table, 17, 2);
 
+    /// <summary>優先順位に従い、有効な名称を取得する。</summary>
+    /// <param name="table">nameテーブルのデータ。</param>
+    /// <param name="preferredId">優先する名称ID。</param>
+    /// <param name="legacyId">代替の名称ID。</param>
     private static string? ReadName(ReadOnlySpan<byte> table, int preferredId, int legacyId)
     {
         if (table.Length < 6 || U16(table, 0) > 1) return null;
@@ -48,6 +58,13 @@ internal static class FontNames
         return best;
     }
 
+    /// <summary>名称の言語の優先順位を判定する。</summary>
+    /// <param name="table">nameテーブルのデータ。</param>
+    /// <param name="version">テーブルの形式番号。</param>
+    /// <param name="end">名称レコード領域の終端位置。</param>
+    /// <param name="storage">文字列格納領域の開始位置。</param>
+    /// <param name="platform">プラットフォームID。</param>
+    /// <param name="language">言語ID。</param>
     private static int LanguageRank(ReadOnlySpan<byte> table, int version, int end, int storage, int platform, int language)
     {
         if (language >= 0x8000)

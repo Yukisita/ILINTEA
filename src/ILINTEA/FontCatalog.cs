@@ -8,13 +8,18 @@ internal sealed class FontCatalog
     private const string DefaultFile = "NotoSansJP-VariableFont_wght.ttf";
     private const int MaxFileBytes = 32 * 1024 * 1024;
     private const int MaxTotalBytes = 256 * 1024 * 1024;
-    private record Entry(string Name, string? Style, string Mime, byte[] Data);
+    private record Entry(string Name, string? Style, string? Weight, string Mime, byte[] Data);
     private readonly Dictionary<string, Entry> entries = new();
 
+    /// <summary>フォント識別子の書式を検証する。</summary>
+    /// <param name="id">フォント識別子。</param>
     public static bool IsValidId(string id) => id == DefaultId ||
         (id.Length == 64 && id.All(char.IsAsciiHexDigitUpper));
 
+    /// <summary>指定のフォントが登録されているか確認する。</summary>
+    /// <param name="id">フォント識別子。</param>
     public bool Contains(string id) => entries.ContainsKey(id);
+    /// <summary>登録済みフォントの識別子、表示名、ウェイト範囲を返す。</summary>
     public object List()
     {
         var styledFamilies = entries.Values.GroupBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
@@ -24,13 +29,18 @@ internal sealed class FontCatalog
         {
             id = pair.Key,
             name = pair.Value.Style is { } style && styledFamilies.Contains(pair.Value.Name)
-                ? $"{pair.Value.Name} {style}" : pair.Value.Name
+                ? $"{pair.Value.Name} {style}" : pair.Value.Name,
+            weight = pair.Value.Weight
         });
     }
+    /// <summary>登録済みフォントを配信する。</summary>
+    /// <param name="id">フォント識別子。</param>
     public IResult Serve(string id) => entries.TryGetValue(id, out var entry)
         ? Results.Bytes(entry.Data, entry.Mime) : Results.NotFound();
 
-    // Serve only the verified startup snapshot. A request never resolves a path on disk.
+    // 起動時に検証したデータのみを配信し、要求時にパスを解決しない。
+    /// <summary>フォントフォルダから有効なファイルを読み込み、配信用一覧を作成する。</summary>
+    /// <param name="directory">フォントフォルダのパス。</param>
     public static FontCatalog Load(string directory)
     {
         var catalog = new FontCatalog();
@@ -52,11 +62,11 @@ internal sealed class FontCatalog
                     if (stream.Length != file.Length) continue;
                     var data = new byte[(int)file.Length];
                     stream.ReadExactly(data);
-                    if (!FontValidation.TryValidate(data, extension, MaxFileBytes, out var names)) continue;
+                    if (!FontValidation.TryValidate(data, extension, MaxFileBytes, out var metadata)) continue;
                     bool standard = file.Name == DefaultFile;
                     var id = standard ? DefaultId : Convert.ToHexString(SHA256.HashData(data));
-                    var name = names.Family ?? file.Name;
-                    if (catalog.entries.TryAdd(id, new(name, names.Family is null ? null : names.Style, "font/" + extension[1..], data)))
+                    var name = metadata.Family ?? file.Name;
+                    if (catalog.entries.TryAdd(id, new(name, metadata.Family is null ? null : metadata.Style, metadata.Weight, "font/" + extension[1..], data)))
                         remaining -= data.Length;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }

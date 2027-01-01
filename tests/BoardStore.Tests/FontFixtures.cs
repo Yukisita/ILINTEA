@@ -6,19 +6,38 @@ using System.Text;
 // or another test dependency.
 internal static class FontFixtures
 {
+    /// <summary>指定位置の16ビット符号なし整数を読み取る。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="at">読み取り開始位置。</param>
     private static ushort U16(byte[] data, int at) => BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(at));
+    /// <summary>指定位置の32ビット符号なし整数を読み取る。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="at">読み取り開始位置。</param>
     private static uint U32(byte[] data, int at) => BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at));
+    /// <summary>指定位置に16ビット符号なし整数を書き込む。</summary>
+    /// <param name="data">書き込み先のデータ。</param>
+    /// <param name="at">書き込み開始位置。</param>
+    /// <param name="value">書き込む整数値。</param>
     private static void W16(byte[] data, int at, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(at), value);
+    /// <summary>指定位置に32ビット符号なし整数を書き込む。</summary>
+    /// <param name="data">書き込み先のデータ。</param>
+    /// <param name="at">書き込み開始位置。</param>
+    /// <param name="value">書き込む整数値。</param>
     private static void W32(byte[] data, int at, uint value) => BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(at), value);
     private sealed record Table(uint Tag, uint Checksum, byte[] Bytes);
+    /// <summary>TTFからテーブル一覧を読み取る。</summary>
+    /// <param name="ttf">TTFファイルのデータ。</param>
     private static Table[] ReadTables(byte[] ttf) => Enumerable.Range(0, U16(ttf, 4)).Select(i =>
     {
         int at = 12 + 16 * i;
         return new Table(U32(ttf, at), U32(ttf, at + 4),
             ttf.AsSpan((int)U32(ttf, at + 8), (int)U32(ttf, at + 12)).ToArray());
     }).ToArray();
+    /// <summary>データ長を4バイト境界に切り上げる。</summary>
+    /// <param name="length">元のデータ長（バイト）。</param>
     private static int Aligned(int length) => (length + 3) & ~3;
 
+    /// <summary>検証用の空のSFNTデータを生成する。</summary>
     public static byte[] EmptySfnt()
     {
         byte[] data = new byte[92];
@@ -33,6 +52,8 @@ internal static class FontFixtures
         return data;
     }
 
+    /// <summary>TTFから検証用のWOFFデータを生成する。</summary>
+    /// <param name="ttf">変換元のTTFデータ。</param>
     public static byte[] AsWoff(byte[] ttf)
     {
         var tables = ReadTables(ttf);
@@ -65,6 +86,9 @@ internal static class FontFixtures
         return data;
     }
 
+    /// <summary>TTFから検証用のWOFF2データを生成する。</summary>
+    /// <param name="ttf">変換元のTTFデータ。</param>
+    /// <param name="corruptPayload">不正な圧縮データを生成するかどうか。</param>
     public static byte[] AsWoff2(byte[] ttf, bool corruptPayload = false)
     {
         var tables = ReadTables(ttf);
@@ -95,6 +119,9 @@ internal static class FontFixtures
         return data;
     }
 
+    /// <summary>整数をUIntBase128形式で書き込む。</summary>
+    /// <param name="output">書き込み先のストリーム。</param>
+    /// <param name="value">書き込む整数値。</param>
     private static void WriteBase128(Stream output, uint value)
     {
         var data = new byte[5];
@@ -103,6 +130,8 @@ internal static class FontFixtures
         while ((value >>= 7) > 0) data[--at] = (byte)((value & 127) | 128);
         output.Write(data, at, data.Length - at);
     }
+    /// <summary>名称取得の検証用nameテーブルを生成する。</summary>
+    /// <param name="records">名称レコードの一覧。</param>
     public static byte[] NameTable(params (int Platform, int Encoding, int Language, int NameId, byte[] Value)[] records)
     {
         int storage = 6 + 12 * records.Length;

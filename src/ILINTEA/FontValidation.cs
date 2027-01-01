@@ -23,12 +23,23 @@ internal static class FontValidation
     ];
     private sealed record Table(int OriginalLength, ReadOnlyMemory<byte> Data, bool Transformed = false);
     private readonly record struct DirectoryEntry(string Tag, int OriginalLength, int StoredLength, bool Transformed);
+    /// <summary>指定位置の16ビット符号なし整数を読み取る（ビッグエンディアン）。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="offset">読み取り開始位置。</param>
     private static ushort U16(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt16BigEndian(data[offset..]);
+    /// <summary>指定位置の32ビット符号なし整数を読み取る（ビッグエンディアン）。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="offset">読み取り開始位置。</param>
     private static uint U32(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt32BigEndian(data[offset..]);
 
-    public static bool TryValidate(byte[] data, string extension, int maxBytes, out (string? Family, string? Style) names)
+    /// <summary>フォントファイルを検証し、名称やウェイト範囲を取得する。</summary>
+    /// <param name="data">フォントファイルのデータ。</param>
+    /// <param name="extension">ファイルの拡張子。</param>
+    /// <param name="maxBytes">読み込み・展開サイズの上限（バイト）。</param>
+    /// <param name="metadata">取得したフォントのメタデータ。</param>
+    public static bool TryValidate(byte[] data, string extension, int maxBytes, out (string? Family, string? Style, string? Weight) metadata)
     {
-        names = default;
+        metadata = default;
         if (data.Length < 12 || data.Length > maxBytes) return false;
         try
         {
@@ -41,19 +52,24 @@ internal static class FontValidation
                     || U32(data, 8) != data.Length || U16(data, 14) != 0
                     || U32(data, 16) is < 12 || U32(data, 16) > maxBytes) return false;
                 return signature == Woff2
-                    ? ValidateWoff2(data, maxBytes, out names)
-                    : ValidateSfnt(data, true, maxBytes, out names);
+                    ? ValidateWoff2(data, maxBytes, out metadata)
+                    : ValidateSfnt(data, true, maxBytes, out metadata);
             }
             return (signature == TrueType || (extension == ".otf" && signature == OpenType))
-                && ValidateSfnt(data, false, maxBytes, out names);
+                && ValidateSfnt(data, false, maxBytes, out metadata);
         }
         catch (InvalidDataException) { return false; }
         catch (IOException) { return false; } // Truncated compressed data.
     }
 
-    private static bool ValidateSfnt(byte[] data, bool woff, int maxBytes, out (string? Family, string? Style) names)
+    /// <summary>SFNTまたはWOFFのテーブルを検証し、メタデータを取得する。</summary>
+    /// <param name="data">フォントファイルのデータ。</param>
+    /// <param name="woff">WOFF形式かどうか。</param>
+    /// <param name="maxBytes">読み込み・展開サイズの上限（バイト）。</param>
+    /// <param name="metadata">取得したフォントのメタデータ。</param>
+    private static bool ValidateSfnt(byte[] data, bool woff, int maxBytes, out (string? Family, string? Style, string? Weight) metadata)
     {
-        names = default;
+        metadata = default;
         int count = U16(data, woff ? 12 : 4), start = woff ? 44 : 12, stride = woff ? 20 : 16;
         int end = start + count * stride;
         if (count < 5 || end > data.Length) return false;
@@ -91,9 +107,12 @@ internal static class FontValidation
             if (range.Start < previousEnd) return false;
             previousEnd = range.End;
         }
-        return (!woff || total == U32(data, 16)) && ValidateAndReadName(tables, U32(data, woff ? 4 : 0), out names);
+        return (!woff || total == U32(data, 16)) && ValidateAndReadMetadata(tables, U32(data, woff ? 4 : 0), out metadata);
     }
 
+    /// <summary>フォントテーブルのチェックサムを計算する。</summary>
+    /// <param name="data">テーブルのデータ。</param>
+    /// <param name="head">headテーブルかどうか（調整値は0として扱う）。</param>
     private static uint Checksum(ReadOnlySpan<byte> data, bool head)
     {
         uint sum = 0;
@@ -108,12 +127,14 @@ internal static class FontValidation
         return sum;
     }
 
-    // WOFF2 table directory uses variable-length lengths and a single Brotli
-    // payload. Transformed glyph/metric tables are left to the browser decoder,
-    // but the directory, payload bounds and core tables are checked here.
-    private static bool ValidateWoff2(byte[] data, int maxBytes, out (string? Family, string? Style) names)
+    // 変換済みの字形・メトリクスの詳細はブラウザ側で検証する。
+    /// <summary>WOFF2のテーブル構造と展開データを検証する。</summary>
+    /// <param name="data">フォントファイルのデータ。</param>
+    /// <param name="maxBytes">展開サイズの上限（バイト）。</param>
+    /// <param name="metadata">取得したフォントのメタデータ。</param>
+    private static bool ValidateWoff2(byte[] data, int maxBytes, out (string? Family, string? Style, string? Weight) metadata)
     {
-        names = default;
+        metadata = default;
         int count = U16(data, 12), position = 48;
         uint compressed = U32(data, 20);
         if (count < 5 || compressed == 0 || compressed > data.Length - position) return false;
@@ -158,9 +179,13 @@ internal static class FontValidation
             tables.Add(entry.Tag, new(entry.OriginalLength, decoded.AsMemory(offset, entry.StoredLength), entry.Transformed));
             offset += entry.StoredLength;
         }
-        return ValidateAndReadName(tables, U32(data, 4), out names);
+        return ValidateAndReadMetadata(tables, U32(data, 4), out metadata);
     }
 
+    /// <summary>可変長のUIntBase128整数を読み取る。</summary>
+    /// <param name="data">読み取り対象のデータ。</param>
+    /// <param name="offset">読み取り位置。読み取りに応じて更新する。</param>
+    /// <param name="value">読み取った整数値。</param>
     private static bool ReadBase128(byte[] data, ref int offset, out uint value)
     {
         value = 0;
@@ -174,16 +199,53 @@ internal static class FontValidation
         return false;
     }
 
-    private static bool ValidateAndReadName(Dictionary<string, Table> tables, uint flavor, out (string? Family, string? Style) names)
+    /// <summary>テーブルを検証し、フォントのメタデータを取得する。</summary>
+    /// <param name="tables">展開済みのフォントテーブル一覧。</param>
+    /// <param name="flavor">SFNT形式の識別値。</param>
+    /// <param name="metadata">取得したフォントのメタデータ。</param>
+    private static bool ValidateAndReadMetadata(Dictionary<string, Table> tables, uint flavor, out (string? Family, string? Style, string? Weight) metadata)
     {
-        names = default;
+        metadata = default;
         if (!ValidateTables(tables, flavor)) return false;
         var nameTable = tables["name"].Data.Span;
-        names = (FontNames.ReadFamilyName(nameTable),
-            tables.ContainsKey("fvar") ? null : FontNames.ReadStyleName(nameTable));
+        bool variable = tables.TryGetValue("fvar", out var fvar);
+        metadata = (FontNames.ReadFamilyName(nameTable),
+            variable ? null : FontNames.ReadStyleName(nameTable),
+            fvar is null ? null : ReadWeightRange(fvar.Data.Span));
         return true;
     }
 
+    // wght軸は符号付き16.16固定小数点で、CSSのfont-weightに対応する。
+    /// <summary>fvarテーブルからCSS用のウェイト範囲を取得する。有効なwght軸がなければnullを返す。</summary>
+    /// <param name="table">fvarテーブルのデータ。</param>
+    internal static string? ReadWeightRange(ReadOnlySpan<byte> table)
+    {
+        if (table.Length < 16 || U16(table, 0) != 1 || U16(table, 2) != 0
+            || U16(table, 6) != 2) return null;
+        int offset = U16(table, 4), count = U16(table, 8), stride = U16(table, 10);
+        if (offset < 16 || offset > table.Length || stride != 20
+            || count > (table.Length - offset) / stride) return null;
+
+        string? weight = null;
+        for (int i = 0; i < count; i++)
+        {
+            var axis = table.Slice(offset + i * stride, stride);
+            if (!axis[..4].SequenceEqual("wght"u8)) continue;
+
+            int min = BinaryPrimitives.ReadInt32BigEndian(axis[4..]);
+            int standard = BinaryPrimitives.ReadInt32BigEndian(axis[8..]);
+            int max = BinaryPrimitives.ReadInt32BigEndian(axis[12..]);
+            if (weight is not null || min < 65536 || max > 1000 * 65536
+                || standard < min || standard > max) return null;
+
+            weight = FormattableString.Invariant($"{min / 65536d} {max / 65536d}");
+        }
+        return weight;
+    }
+
+    /// <summary>必須テーブルと主要な内部構造を検証する。</summary>
+    /// <param name="tables">展開済みのフォントテーブル一覧。</param>
+    /// <param name="flavor">SFNT形式の識別値。</param>
     private static bool ValidateTables(Dictionary<string, Table> tables, uint flavor)
     {
         if (!tables.TryGetValue("head", out var head) || head.Data.Length < 54

@@ -162,9 +162,9 @@ async function loadFonts() {
     if (generation !== fontRequest) return;
     for (const face of fonts.values()) document.fonts.delete(face);
     fonts.clear();
-    for (const { id, name } of catalog) {
+    for (const { id, name, weight } of catalog) {
         const face = new FontFace('ilintea-' + id, 'url("/api/fonts/' + id + '")',
-            id === defaultFont ? { weight: '100 900' } : {});
+            weight ? { weight } : {});
         face.label = name;
         fonts.set(id, face);
         document.fonts.add(face);
