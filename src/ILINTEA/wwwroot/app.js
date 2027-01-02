@@ -1,4 +1,4 @@
-import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=raffle-admin-1';
+import { initializeI18n, changeLanguage, t, locale, hasTranslation, withLanguage } from '/i18n.js?v=font-weight-1';
 import { createScenes, prepareSceneFade } from '/scenes.js?v=fade-input-1';
 import { createEditSync } from '/edit-sync.js?v=20261014-await-edits';
 import { bindFilePicker } from '/file-picker.js?v=20261013';
@@ -8,7 +8,8 @@ import { getAlarmState } from '/alarm-state.js?v=server-display-1';
 import { displayIsWaiting as isWaiting, elementIsVisible as isVisible } from '/display-state.js?v=server-display-1';
 import { preventSamePageNavigation } from '/navigation.js?v=20261026';
 import { createClockFormatter } from '/clock-format.js?v=20261109-auto-fit';
-import { createAutoFitter } from '/auto-fit.js?v=element-fonts-1';
+import { createAutoFitter } from '/auto-fit.js?v=font-weight-1';
+import { parseWeightRange, supportsWeight, weightOptions } from '/font-weight.js?v=font-weight-1';
 import { createRaffleDisplay } from '/raffle.js?v=raffle-admin-2';
 import { createRaffleSettings } from '/raffle-settings.js?v=raffle-admin-2';
 
@@ -147,6 +148,28 @@ function updateFontOptions() {
     select.disabled = !fonts.size;
 }
 
+function elementWeightRange(element) {
+    return fonts.get(element.fontId ?? defaultFont)?.weightRange;
+}
+
+function elementWeight(element) {
+    return supportsWeight(elementWeightRange(element), element.fontWeight) ? element.fontWeight : 0;
+}
+
+function renderFontWeightOptions(element) {
+    const select = $('font-weight');
+    const range = elementWeightRange(element);
+    const weights = weightOptions(range, element.fontWeight);
+    const key = [locale, ...weights].join(',');
+    if (select.dataset.options !== key) {
+        select.replaceChildren(new Option(t('properties.fontWeightDefault'), '0'),
+            ...weights.map(weight => new Option(String(weight), String(weight))));
+        select.dataset.options = key;
+    }
+    select.disabled = !range;
+    select.value = String(elementWeight(element));
+}
+
 function missingFont() {
     return state.elements.some(item => item.kind !== 'image' && !fonts.has(item.fontId ?? defaultFont));
 }
@@ -167,6 +190,7 @@ async function loadFonts() {
         const face = new FontFace('ilintea-' + id, 'url("/api/fonts/' + id + '")',
             weight ? { weight } : {});
         face.label = name;
+        face.weightRange = parseWeightRange(weight);
         fonts.set(id, face);
         document.fonts.add(face);
         face.loaded.catch(() => {
@@ -356,7 +380,11 @@ function renderElement(node, element, editable, limits, layer) {
     node.style.width = `${element.width}px`;
     node.style.height = `${element.height}px`;
     node.style.color = element.color;
-    if (element.kind !== 'image') node.style.fontFamily = elementFont(element.fontId);
+    if (element.kind !== 'image') {
+        node.style.fontFamily = elementFont(element.fontId);
+        const weight = elementWeight(element);
+        node.style.setProperty('--element-font-weight', weight ? String(weight) : '');
+    }
     node.style.setProperty('--element-background-color', element.backgroundColor ?? 'transparent');
     applyBorder(node, element.border);
     if (element.kind === 'alarm') applyPadding(node, element, 27, 0, 6);
@@ -622,6 +650,7 @@ function renderProperties() {
     }
     $('auto-fit-field').hidden = !autoFitKinds.includes(element.kind);
     $('font-size').disabled = element.autoFit === true && autoFitKinds.includes(element.kind);
+    renderFontWeightOptions(element);
     for (const [id, property] of Object.entries(fields)) {
         const input = $(id);
         if (document.activeElement === input) continue;
@@ -1359,12 +1388,23 @@ if (!viewer) {
             }
             if (property === 'clockShowSeconds') value = value === 'true';
             if (input.type === 'checkbox') value = input.checked;
-            queuePatch(selectedId, { [property]: value });
+            if (property === 'fontId') {
+                if (fonts.has(value) && value !== selectedElement()?.fontId)
+                    queuePatch(selectedId, { fontId: value, fontWeight: 0 });
+            } else queuePatch(selectedId, { [property]: value });
         };
         input.addEventListener(input.tagName === 'TEXTAREA' || input.type === 'color' ? 'input' : 'change', update);
         if (input.tagName === 'TEXTAREA') input.addEventListener('compositionend', update);
         input.addEventListener('blur', () => setTimeout(renderProperties, 0));
     }
+    $('font-weight').addEventListener('change', () => {
+        const element = selectedElement();
+        const select = $('font-weight');
+        const weight = Number(select.value);
+        if (element && !select.disabled && select.value !== '' &&
+            (weight === 0 || supportsWeight(elementWeightRange(element), weight)))
+            queuePatch(element.id, { fontWeight: weight });
+    });
     $('delete-element').addEventListener('click', async () => {
         // Match Program visibility, which excludes unsent preview edits and future schedules.
         const element = state.elements.find((item) => item.id === selectedId);

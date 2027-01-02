@@ -25,7 +25,8 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
     double? RaffleButtonX = null, double? RaffleButtonY = null,
     double? RaffleButtonWidth = null, double? RaffleButtonHeight = null, string? BackgroundColor = null,
     string? RaffleButtonBackgroundColor = null, BorderSettings? Border = null, BorderSettings? RaffleButtonBorder = null,
-    PaddingSettings? Padding = null, PaddingSettings? RaffleButtonPadding = null, bool? ShowOnEntry = null, string? FontId = null)
+    PaddingSettings? Padding = null, PaddingSettings? RaffleButtonPadding = null, bool? ShowOnEntry = null, string? FontId = null,
+    double? FontWeight = null)
 {
     public bool IsValid() =>
         new[] { X, Y, Width, Height, RaffleButtonX, RaffleButtonY, RaffleButtonWidth, RaffleButtonHeight }
@@ -33,6 +34,7 @@ public record ElementPatch(double? X, double? Y, double? Width, double? Height, 
         (Text is null || UploadLimits.TextFits(Text)) &&
         (CountdownText is null || UploadLimits.TextFits(CountdownText)) &&
         (FontId is null || FontCatalog.IsValidId(FontId)) &&
+        (FontWeight is null or 0 or >= 1 and <= 1000) &&
         (FontSize is null or >= 12 and <= 240) &&
         PatchValidation.IsColorValid(Color) &&
         PatchValidation.IsBackgroundColorValid(BackgroundColor) &&

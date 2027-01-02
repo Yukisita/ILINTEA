@@ -160,7 +160,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 @media (prefers-reduced-motion: reduce) { .screen-highlight, .settings-drawer[open] { animation: none; } }
 .stage-viewport { position: relative; flex: none; overflow: hidden; background: #000; box-shadow: 0 2px 8px #0002; }
 .stage { position: absolute; left: 0; top: 0; background: #000; transform-origin: top left; overflow: hidden; color: #fff; }
-.element { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.element { position: absolute; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: var(--element-font-weight, inherit); }
 .element:not(.element-raffle), .element-raffle.raffle-result-visible {
   background-color: var(--element-background-color, transparent);
 }
@@ -201,7 +201,7 @@ body:not(.viewer) .monitor .stage-host { border: 0; border-radius: 0; padding: 1
 .element-clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .element-alarm { padding: 0 27px; border: 6px solid transparent; --border-inset: -6px; border-radius: 12px; box-shadow: 0 6px 24px #0006; }
 .element-alarm .element-content { display: flex; flex-direction: column; justify-content: space-evenly; }
-.alarm-remaining { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; }
+.alarm-remaining { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--element-font-weight, 700); line-height: 1.1; }
 .alarm-message { overflow: hidden; }
 .alarm-message:empty { display: none; }
 #alarm-settings { margin-bottom: 8px; }
@@ -268,6 +268,7 @@ body:not(.viewer) .raffle-button { pointer-events: none; }
   position: absolute; inset: 0;
   width: 100%; height: 100%; min-height: 0; padding: 6px;
   font-size: var(--raffle-button-font-size); line-height: 1.15; white-space: normal; overflow-wrap: anywhere;
+  font-weight: var(--element-font-weight, 400);
 }
 .raffle-button-label { min-width: 0; max-height: 100%; overflow: hidden; }
 .element-raffle .raffle-button:hover:not(:disabled) { text-decoration: underline; }
@@ -296,6 +297,8 @@ input:not([type="range"]), select { height: var(--control-height); font-size: va
 input:disabled, select:disabled, textarea:disabled { background: #e9ecef; color: var(--muted); opacity: 1; }
 textarea { resize: vertical; margin: 4px 0 8px; font-size: var(--control-font-size); line-height: 1.5; }
 .field-row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.font-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(76px, 32%); gap: 8px; margin-bottom: 6px; }
+.font-grid .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; min-width: 0; }
 .appearance-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 68px; gap: 6px; }
 .appearance-grid .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; }
 .appearance-controls { display: flex; gap: 4px; --control-padding: 3px; }
