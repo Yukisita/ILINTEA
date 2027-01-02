@@ -27,6 +27,8 @@ public record Element(Guid Id, string Kind, double X, double Y, double Width, do
 {
     public bool ShowOnEntry { get; init; }
     public string FontId { get; init; } = FontCatalog.DefaultId;
+    // 0は従来の文字種別ごとの太さを維持する。
+    public double FontWeight { get; init; }
     public PaddingSettings Padding { get; init; } = new(0, 0, 0, 0);
     public BorderSettings Border { get; init; } = BorderSettings.ForElement(Kind);
     public string? ImageUrl => Kind == "image" ? $"/api/images/{Id}?v={ImageRevision}" : null;

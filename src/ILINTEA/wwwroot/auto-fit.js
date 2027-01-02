@@ -41,6 +41,7 @@ export function createAutoFitter() {
             }
             const timer = alarm ? alarmFitSample(element, alarm) : '';
             const key = JSON.stringify([element.kind, element.width, element.height, element.padding, element.align, locale, enabled, node.style.fontFamily,
+                node.style.getPropertyValue('--element-font-weight'),
                 enabled ? null : element.fontSize,
                 element.kind === 'text' || raffle ? element.text : null,
                 element.clockHourFormat, element.clockShowSeconds, alarm?.phase, alarm?.message, timer,
@@ -69,7 +70,9 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     probe.style.height = `${element.height}px`;
     probe.style.padding = node.style.padding;
     probe.style.textAlign = element.align;
-    probe.style.fontFamily = getComputedStyle(node).fontFamily;
+    const nodeStyle = getComputedStyle(node);
+    probe.style.fontFamily = nodeStyle.fontFamily;
+    probe.style.setProperty('--element-font-weight', node.style.getPropertyValue('--element-font-weight'));
     probe.setAttribute('aria-hidden', 'true');
     probe.inert = true;
     const content = node.firstElementChild.cloneNode(true);
@@ -81,7 +84,7 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     if (textBody) textBody.style.transform = 'none';
     // Reserve space for the widest entries while shuffling; otherwise measure the actual markup.
     if (raffle?.samples?.length) {
-        content.firstElementChild.textContent = raffleFitText(raffle, probe.style.fontFamily);
+        content.firstElementChild.textContent = raffleFitText(raffle, probe.style.fontFamily, nodeStyle.fontWeight);
     }
     probe.append(content);
     if (alarm) {
@@ -139,12 +142,12 @@ function measureLayout(node, element, locale, alarm, timer, automatic, raffle) {
     }
 }
 
-function raffleFitText({ samples, fullShuffle, winnerCount }, fontFamily) {
+function raffleFitText({ samples, fullShuffle, winnerCount }, fontFamily, fontWeight) {
     // A full-name frame uses each roster row at most once, so the measuring text can stay within roster size.
     if (fullShuffle && winnerCount >= samples.length) return samples.join('\n');
 
     const context = textMetricsContext ??= document.createElement('canvas').getContext('2d');
-    if (context) context.font = `100px ${fontFamily}`;
+    if (context) context.font = `${fontWeight || '400'} 100px ${fontFamily}`;
     const widthOf = sample => context ? context.measureText(sample).width : sample.length;
     if (fullShuffle) {
         return samples.map(name => ({ name, width: widthOf(name) }))

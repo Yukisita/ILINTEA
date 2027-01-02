@@ -589,7 +589,7 @@ internal static class BoardArchiveTests
             var text = board.Add("text")!;
             Equal("noto-sans-jp", text.FontId);
             var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
-                FontId: new string('A', 64));
+                FontId: new string('A', 64), FontWeight: 650.5);
             Assert(patch.IsValid(), "Valid font ID rejected");
             Assert(!(patch with { FontId = "../fonts/file.ttf" }).IsValid(), "Invalid font ID accepted");
             board.Update(text.Id, patch);
@@ -599,6 +599,95 @@ internal static class BoardArchiveTests
             saved.Position = 0;
             var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
             Equal(patch.FontId, restored.FontId);
+            Equal(patch.FontWeight!.Value, restored.FontWeight);
+        });
+
+        await Run("Font weight changes are validated against the current font and reset on font changes", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-weight-");
+            try
+            {
+                const string fileName = "NotoSansJP-VariableFont_wght.ttf";
+                var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fonts", fileName));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, fileName), bytes);
+                var variableId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "other.ttf"), bytes);
+                // A fixture without the fvar table name has no adjustable weight metadata.
+                var fixedBytes = (byte[])bytes.Clone();
+                int count = BinaryPrimitives.ReadUInt16BigEndian(fixedBytes.AsSpan(4));
+                int axis = Enumerable.Range(0, count).Select(i => 12 + 16 * i)
+                    .Single(i => fixedBytes.AsSpan(i, 4).SequenceEqual("fvar"u8));
+                "test"u8.CopyTo(fixedBytes.AsSpan(axis, 4));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "fixed.ttf"), fixedBytes);
+                var fixedId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fixedBytes));
+                var fonts = FontCatalog.Load(directory.FullName);
+                Assert(fonts.Contains(fixedId) && fonts.Contains(variableId), "Font fixtures were not loaded");
+                foreach (var value in new[] { 100d, 450.5, 900 })
+                    Assert(fonts.SupportsWeight(FontCatalog.DefaultId, value), "Supported weight was rejected");
+                foreach (var value in new[] { 0d, 99, 901, double.NaN, double.PositiveInfinity })
+                    Assert(!fonts.SupportsWeight(FontCatalog.DefaultId, value), "Unsupported weight was accepted");
+                Assert(!fonts.SupportsWeight(fixedId, 400), "A fixed font exposed a variable weight");
+
+                var board = new BoardStore();
+                var text = board.Add("text")!;
+                var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+                Element? Update(ElementPatch change, bool expectedInvalid = false)
+                {
+                    var result = board.Update(text.Id, change, null, fonts, out var conflict, out var invalid);
+                    Assert(!conflict && invalid == expectedInvalid, "Unexpected patch result");
+                    return result;
+                }
+                Equal(0d, text.FontWeight);
+                Equal(750d, Update(patch with { FontWeight = 750 })!.FontWeight);
+                var before = board.Snapshot();
+                Equal(null, Update(patch with { FontWeight = 950 }, true));
+                Equal(null, Update(patch with { FontId = fixedId, FontWeight = 700 }, true));
+                Equal(before.Revision, board.Snapshot().Revision);
+                Equal(before.Elements.Single(), board.Snapshot().Elements.Single());
+                Equal(750d, Update(patch with { Text = "updated" })!.FontWeight);
+                Equal(0d, Update(patch with { FontId = variableId })!.FontWeight);
+                Equal(600d, Update(patch with { FontWeight = 600 })!.FontWeight);
+                Equal(0d, Update(patch with { FontId = fixedId })!.FontWeight);
+                Equal(null, Update(patch with { FontWeight = 400 }, true));
+                Equal(500d, Update(patch with { FontId = FontCatalog.DefaultId, FontWeight = 500 })!.FontWeight);
+                Equal(0d, Update(patch with { FontWeight = 0 })!.FontWeight);
+                foreach (var value in new[] { -1d, 0.5, 1001, double.NaN, double.PositiveInfinity })
+                    Assert(!(patch with { FontWeight = value }).IsValid(), "Invalid weight passed patch validation");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+
+        await Run("Font weights survive scene duplication and ZIP restore without changing legacy weights", async () =>
+        {
+            var board = new BoardStore();
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+            foreach (var kind in new[] { "text", "clock", "script", "alarm", "raffle" })
+            {
+                var element = board.Add(kind)!;
+                board.Update(element.Id, patch with { FontWeight = 650.5 });
+            }
+            var image = board.Add("image", new(ImageFixtures.Png, "image/png"))!;
+            Equal(0d, board.Update(image.Id, patch with { FontWeight = 900 })!.FontWeight);
+            var state = board.Snapshot().Scenes!;
+            Assert(board.ControlScenes(new(state.Version, "copy", state.Items.Single().Id)) is not null,
+                "Scene duplication failed");
+            var elements = board.Snapshot().Elements;
+            Equal(12, elements.Length);
+            Assert(elements.All(element => element.FontWeight == (element.Kind == "image" ? 0 : 650.5)),
+                "Scene duplication lost a font weight");
+            using var archive = new MemoryStream(await SaveAsync(board));
+            var restored = await BoardArchive.RestoreAsync(archive, new BoardStore());
+            Assert(restored.Elements.All(element => element.FontWeight == (element.Kind == "image" ? 0 : 650.5)),
+                "ZIP restoration lost a font weight");
+            using var legacy = new MemoryStream(CreateArchive(currentManifest));
+            var old = await BoardArchive.RestoreAsync(legacy, new BoardStore());
+            Assert(old.Elements.All(element => element.FontWeight == 0), "Legacy weights were changed");
+            foreach (var weight in new[] { -1d, 0.5, 1001 })
+            {
+                var json = JsonNode.Parse(currentManifest)!;
+                json["elements"]![0]!["fontWeight"] = weight;
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
         });
 
         await Run("Element and button padding are independent and survive archive restore", async () =>

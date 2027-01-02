@@ -223,6 +223,27 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
         }
     }
 
+    /// <summary>現在のフォントに対する設定を検証し、要素を更新する。</summary>
+    /// <param name="id">要素ID。</param>
+    /// <param name="patch">更新する設定。</param>
+    /// <param name="sceneVersion">表示状態確認時のシーンバージョン。</param>
+    /// <param name="fonts">登録済みフォント。</param>
+    /// <param name="conflict">シーンとの競合が発生したか。</param>
+    /// <param name="invalidFont">フォント設定が無効か。</param>
+    internal Element? Update(Guid id, ElementPatch patch, long? sceneVersion, FontCatalog fonts,
+        out bool conflict, out bool invalidFont)
+    {
+        lock (gate)
+        {
+            var current = elements.Find(element => element.Id == id);
+            invalidFont = (patch.FontId is { } fontId && !fonts.Contains(fontId)) ||
+                (current is { Kind: not "image" } && patch.FontWeight is > 0 &&
+                    !fonts.SupportsWeight(patch.FontId ?? current.FontId, patch.FontWeight.Value));
+            conflict = false;
+            return invalidFont ? null : Update(id, patch, sceneVersion, out conflict);
+        }
+    }
+
     public Element? Update(Guid id, ElementPatch patch, long? sceneVersion, out bool conflict)
     {
         lock (gate)
@@ -262,6 +283,8 @@ public sealed partial class BoardStore(TimeProvider? timeProvider = null)
                 Text = patch.Text ?? current.Text,
                 FontSize = patch.FontSize ?? current.FontSize,
                 FontId = current.Kind == "image" ? current.FontId : patch.FontId ?? current.FontId,
+                FontWeight = current.Kind == "image" ? 0 : patch.FontWeight ??
+                    (patch.FontId is { } fontId && fontId != current.FontId ? 0 : current.FontWeight),
                 AutoFit = current.Kind is "text" or "clock" or "alarm" or "raffle" && (patch.AutoFit ?? current.AutoFit),
                 Color = patch.Color ?? current.Color,
                 BackgroundColor = patch.BackgroundColor ?? current.BackgroundColor,

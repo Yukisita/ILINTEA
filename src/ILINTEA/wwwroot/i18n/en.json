@@ -160,6 +160,8 @@
   "properties.selectionEmpty": "Select an element to edit\nits content, position and visibility.",
   "properties.text": "Text content",
   "properties.font": "Font",
+  "properties.fontWeight": "Weight",
+  "properties.fontWeightDefault": "Default",
   "properties.missingFont": "A selected font is unavailable. A fallback font is being used.",
   "properties.fontSize": "Font size",
   "properties.autoFit": "Auto-fit font size",

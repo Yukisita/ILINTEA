@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace ILINTEA;
@@ -19,6 +20,16 @@ internal sealed class FontCatalog
     /// <summary>指定のフォントが登録されているか確認する。</summary>
     /// <param name="id">フォント識別子。</param>
     public bool Contains(string id) => entries.ContainsKey(id);
+
+    /// <summary>フォントが指定の可変ウェイトに対応するか確認する。</summary>
+    /// <param name="id">フォント識別子。</param>
+    /// <param name="weight">指定ウェイト。</param>
+    public bool SupportsWeight(string id, double weight) =>
+        entries.TryGetValue(id, out var entry) && entry.Weight?.Split(' ') is [var min, var max] &&
+        double.TryParse(min, CultureInfo.InvariantCulture, out var lower) &&
+        double.TryParse(max, CultureInfo.InvariantCulture, out var upper) &&
+        lower < upper && weight >= lower && weight <= upper;
+
     /// <summary>登録済みフォントの識別子、表示名、ウェイト範囲を返す。</summary>
     public object List()
     {

@@ -68,9 +68,11 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     const fontBytes = await readFile(new URL('../src/ILINTEA/fonts/NotoSansJP-VariableFont_wght.ttf', import.meta.url));
     const defaultFont = 'noto-sans-jp';
     const alternateFont = createHash('sha256').update(fontBytes).digest('hex').toUpperCase();
+    const fixedFont = 'F'.repeat(64);
     const fontCatalog = [
         { id: defaultFont, name: 'Noto Sans JP', weight: '100 900' },
-        { id: alternateFont, name: 'Test font', weight: '200 800' }
+        { id: alternateFont, name: 'Test font', weight: '200 800' },
+        { id: fixedFont, name: 'Fixed font', weight: null }
     ];
     const server = createServer(async (request, response) => {
         try {
@@ -130,7 +132,7 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         else if (pathname === '/api/app-info') json = { version: 'test' };
         else if (pathname === '/api/fonts' && request.method() === 'GET') json = fontCatalog;
         else if (request.method() === 'GET' && fontCatalog.some(font => pathname === '/api/fonts/' + font.id)) {
-            // Both IDs use the bundled bytes; the switch test adjusts the alternate
+            // All IDs use the bundled bytes; the switch test adjusts the alternate
             // face metrics in the browser without requiring another font file.
             await route.fulfill({ contentType: 'font/ttf', body: fontBytes });
             return;
@@ -186,6 +188,48 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         });
     };
     await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, defaultFont)));
+
+    await t.test('Font weight options and selected weight follow the font on all three surfaces', async () => {
+        const original = structuredClone(board.elements.find(element => element.id === 'text'));
+        const alarm = structuredClone(board.elements.find(element => element.id === 'alarm'));
+        const options = () => editor.locator('#font-weight option').evaluateAll(items => items.map(item => item.value));
+        const waitWeight = (page, id, stage, weight, child = '') => page.waitForFunction(({ selector, weight }) =>
+            getComputedStyle(document.querySelector(selector)).fontWeight === String(weight), { selector: selector(id, stage) + child, weight });
+        try {
+            await apply('text', { text: 'MMMMMMMMMMMM', width: 520, height: 220 });
+            await editor.locator(selector('text')).click();
+            assert.deepEqual(await options(), ['0', '100', '200', '300', '400', '500', '600', '700', '800', '900']);
+            await editor.locator('#font-weight').selectOption('100');
+            for (const [page, stage] of textSurfaces) await waitWeight(page, 'text', stage, 100);
+            const lightSize = await size(editor, 'text');
+            await editor.locator('#font-weight').selectOption('900');
+            for (const [page, stage] of textSurfaces) {
+                await waitWeight(page, 'text', stage, 900);
+                assert.ok(await fits(page, 'text', stage));
+            }
+            assert.ok(await size(editor, 'text') <= lightSize);
+            assert.equal(board.elements.find(element => element.id === 'text').fontWeight, 900);
+            await editor.locator('#font-id').selectOption(alternateFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, alternateFont)));
+            assert.deepEqual(await options(), ['0', '200', '300', '400', '500', '600', '700', '800']);
+            assert.equal(await editor.locator('#font-weight').inputValue(), '0');
+            assert.equal(board.elements.find(element => element.id === 'text').fontWeight, 0);
+            await editor.locator('#font-id').selectOption(fixedFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, fixedFont)));
+            assert.equal(await editor.locator('#font-weight').isDisabled(), true);
+            assert.deepEqual(await options(), ['0']);
+
+            for (const [page, stage] of textSurfaces) await waitWeight(page, 'alarm', stage, 700, ' .alarm-remaining');
+            await apply('alarm', { fontWeight: 300 });
+            for (const [page, stage] of textSurfaces) {
+                await waitWeight(page, 'alarm', stage, 300, ' .alarm-remaining');
+                await waitWeight(page, 'alarm', stage, 300, ' .alarm-message');
+            }
+        } finally {
+            await apply('text', { ...original, fontWeight: original.fontWeight ?? 0 });
+            await apply('alarm', { ...alarm, fontWeight: alarm.fontWeight ?? 0 });
+        }
+    });
 
     await t.test('Font selection refits text in Preview, Program and the viewer', async () => {
         const original = structuredClone(board.elements.find(element => element.id === 'text'));
