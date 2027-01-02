@@ -17,7 +17,7 @@ function setup(element, { approve = true, failure, flush } = {}) {
     const calls = { confirmations: [], requests: [], notices: [], discarded: [], refreshes: 0 };
     let click;
     const context = {
-        state: { elements: [element] }, selectedId: element.id, displayBusy: false,
+        state: { elements: [element], scenes: { version: 7 } }, selectedId: element.id, displayBusy: false,
         elementIsVisible: item => elementIsVisible(item, now),
         displayActionBusy: () => context.displayBusy,
         window: { confirm: message => { calls.confirmations.push(message); return approve; } },
@@ -33,7 +33,7 @@ function setup(element, { approve = true, failure, flush } = {}) {
         request: async (path, options) => {
             calls.requests.push({ path, method: options.method });
             if (failure) throw failure;
-            context.state.elements = context.state.elements.filter(item => path !== `/api/elements/${item.id}`);
+            context.state.elements = context.state.elements.filter(item => path.split('?')[0] !== `/api/elements/${item.id}`);
         },
         refreshBoard: async () => { calls.refreshes++; },
         notify: message => calls.notices.push(message)
@@ -47,7 +47,7 @@ for (const kind of ['text', 'clock', 'image', 'script', 'alarm']) {
         const { click, calls, context } = setup({ id: 'target', kind, visible: true });
         await click();
         assert.deepEqual(calls.confirmations, ['表示中の項目です。削除しますか？']);
-        assert.deepEqual(calls.requests, [{ path: '/api/elements/target', method: 'DELETE' }]);
+        assert.deepEqual(calls.requests, [{ path: '/api/elements/target?confirmedSceneVersion=7', method: 'DELETE' }]);
         assert.deepEqual(context.state.elements, []);
         assert.deepEqual(calls.notices, []);
         assert.equal(context.displayBusy, false);
@@ -136,4 +136,15 @@ test('Program state controls confirmation even when the preview has unsent visib
     await click();
     assert.equal(calls.confirmations.length, 1);
     assert.deepEqual(calls.requests, []);
+});
+
+test('a server visibility conflict refreshes the board without retrying deletion', async () => {
+    const failure = Object.assign(new Error(messages['delete.stateChanged']), { status: 409 });
+    const { click, calls, context } = setup({ id: 'target', visible: false }, { failure });
+    await click();
+    assert.deepEqual(calls.requests, [{ path: '/api/elements/target', method: 'DELETE' }]);
+    assert.equal(calls.refreshes, 1);
+    assert.deepEqual(calls.notices, [messages['delete.stateChanged']]);
+    assert.equal(context.state.elements.length, 1);
+    assert.equal(context.displayBusy, false);
 });

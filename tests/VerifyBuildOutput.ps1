@@ -10,7 +10,7 @@ $applicationRoot = Join-Path $repositoryRoot 'src/ILINTEA'
 $sourceRoot = Join-Path $applicationRoot 'wwwroot'
 $sourceFiles = @(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse)
 $executable = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { 'ILINTEA.exe' } else { 'ILINTEA' }
-$noticeFiles = @('LICENSE', 'THIRD-PARTY-NOTICES.txt',
+$noticeFiles = @('LICENSE', 'licenses/THIRD-PARTY-NOTICES.txt',
     'licenses/SkiaSharp/LICENSE.txt', 'licenses/SkiaSharp/THIRD-PARTY-NOTICES.txt',
     'licenses/SkiaSharp/ADDITIONAL-NOTICES.txt')
 
@@ -20,7 +20,8 @@ foreach ($configurationName in $Configuration) {
     } else {
         Join-Path $applicationRoot "bin/$configurationName"
     }
-    foreach ($requiredFile in (@($executable, 'ILINTEA.dll', 'ILINTEA.deps.json', 'ILINTEA.runtimeconfig.json', 'ILINTEA.ini') + $noticeFiles)) {
+    foreach ($requiredFile in (@($executable, 'ILINTEA.dll', 'ILINTEA.deps.json', 'ILINTEA.runtimeconfig.json', 'ILINTEA.ini',
+        'fonts/NotoSansJP-VariableFont_wght.ttf', 'licenses/NotoSansJP/OFL.txt') + $noticeFiles)) {
         if (-not (Test-Path -LiteralPath (Join-Path $outputRoot $requiredFile) -PathType Leaf)) {
             throw "$configurationName output is missing $requiredFile. Build this configuration first."
         }

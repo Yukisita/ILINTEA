@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,15 @@ catch { /* The dependency-free unit tests still run without a browser. */ }
 
 test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 90_000 }, async t => {
     const root = fileURLToPath(new URL('../src/ILINTEA/wwwroot/', import.meta.url));
+    const fontBytes = await readFile(new URL('../src/ILINTEA/fonts/NotoSansJP-VariableFont_wght.ttf', import.meta.url));
+    const defaultFont = 'noto-sans-jp';
+    const alternateFont = createHash('sha256').update(fontBytes).digest('hex').toUpperCase();
+    const fixedFont = 'F'.repeat(64);
+    const fontCatalog = [
+        { id: defaultFont, name: 'Noto Sans JP', weight: '100 900' },
+        { id: alternateFont, name: 'Test font', weight: '200 800' },
+        { id: fixedFont, name: 'Fixed font', weight: null }
+    ];
     const server = createServer(async (request, response) => {
         try {
             const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -84,11 +94,11 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const now = Date.now();
-    const base = { x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true };
-    const board = { revision: 0, canvas: { width: 1280, height: 720, aspectRatio: '16:9', backgroundColor: '#000000' }, elements: [
+    const base = { border: { enabled: false, color: '#ffffff', width: 2 }, x: 80, y: 120, width: 400, height: 160, fontSize: 56, color: '#ffffff', align: 'left', visible: true, autoFit: true, fontId: defaultFont };
+    const board = { revision: 0, canvas: { width: 1920, height: 1080, aspectRatio: '16:9', backgroundColor: '#000000' }, elements: [
         { ...base, id: 'text', kind: 'text', text: '日本語の文字サイズ\nEnglish 123' },
         { ...base, id: 'clock', kind: 'clock', x: 880, y: 24, width: 368, height: 88, align: 'right', clockHourFormat: 24, clockShowSeconds: true },
-        { ...base, id: 'alarm', kind: 'alarm', x: 80, y: 520, width: 960, height: 160, color: '#332701', text: '終了後に表示する長いメッセージです。\n次の進行へ移ってください。', countdownText: '残り時間',
+        { ...base, id: 'alarm', kind: 'alarm', border: { enabled: true, color: '#ffc107', width: 4 }, x: 80, y: 520, width: 960, height: 160, color: '#332701', text: '終了後に表示する長いメッセージです。\n次の進行へ移ってください。', countdownText: '残り時間',
             alarmSchedule: { id: 'schedule', createdAt: new Date(now - 2000).toISOString(), at: new Date(now + 100 * 3600_000 - 1000).toISOString() } },
         { ...base, id: 'script', kind: 'script', y: 300, text: 'スクロールする原稿\n文字サイズは手動指定', autoFit: false, fontSize: 48, playback: { speed: 30, offset: 0, startedAt: null } }
     ] };
@@ -120,7 +130,22 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         let json;
         if (pathname === '/api/board') json = JSON.parse(snapshot());
         else if (pathname === '/api/app-info') json = { version: 'test' };
-        else if (request.method() === 'PATCH') {
+        else if (pathname === '/api/fonts' && request.method() === 'GET') json = fontCatalog;
+        else if (request.method() === 'GET' && fontCatalog.some(font => pathname === '/api/fonts/' + font.id)) {
+            // All IDs use the bundled bytes; the switch test adjusts the alternate
+            // face metrics in the browser without requiring another font file.
+            await route.fulfill({ contentType: 'font/ttf', body: fontBytes });
+            return;
+        }
+        else if (pathname === '/api/canvas' && request.method() === 'PATCH') {
+            const { aspectRatio } = request.postDataJSON();
+            const [x, y] = aspectRatio.split(':').map(Number);
+            const scale = 1920 / Math.max(x, y);
+            Object.assign(board.canvas, { aspectRatio, width: Math.round(x * scale), height: Math.round(y * scale) });
+            board.revision++;
+            emit();
+            json = board.canvas;
+        } else if (request.method() === 'PATCH') {
             const id = pathname.split('/').at(-1);
             patch(id, request.postDataJSON());
             json = board.elements.find(element => element.id === id);
@@ -149,9 +174,149 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
             .every(target => target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight);
     });
 
+    const textSurfaces = [[editor, 'stage'], [editor, 'program-stage'], [viewer, 'stage']];
+    const waitForFont = async (page, id, stage, fontId) => {
+        await page.waitForFunction(({ selector, family }) => {
+            const node = document.querySelector(selector);
+            const primary = node && getComputedStyle(node).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+            return primary === family && [...document.fonts].some(face => face.family === family && face.status === 'loaded');
+        }, { selector: selector(id, stage), family: 'ilintea-' + fontId });
+        // Let the loadingdone listener clear the auto-fit cache before measuring.
+        await page.evaluate(async () => {
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+    };
+    await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, defaultFont)));
+
+    await t.test('Font weight options and selected weight follow the font on all three surfaces', async () => {
+        const original = structuredClone(board.elements.find(element => element.id === 'text'));
+        const alarm = structuredClone(board.elements.find(element => element.id === 'alarm'));
+        const options = () => editor.locator('#font-weight option').evaluateAll(items => items.map(item => item.value));
+        const waitWeight = (page, id, stage, weight, child = '') => page.waitForFunction(({ selector, weight }) =>
+            getComputedStyle(document.querySelector(selector)).fontWeight === String(weight), { selector: selector(id, stage) + child, weight });
+        try {
+            await apply('text', { text: 'MMMMMMMMMMMM', width: 520, height: 220 });
+            await editor.locator(selector('text')).click();
+            assert.deepEqual(await options(), ['0', '100', '200', '300', '400', '500', '600', '700', '800', '900']);
+            await editor.locator('#font-weight').selectOption('100');
+            for (const [page, stage] of textSurfaces) await waitWeight(page, 'text', stage, 100);
+            const lightSize = await size(editor, 'text');
+            await editor.locator('#font-weight').selectOption('900');
+            for (const [page, stage] of textSurfaces) {
+                await waitWeight(page, 'text', stage, 900);
+                assert.ok(await fits(page, 'text', stage));
+            }
+            assert.ok(await size(editor, 'text') <= lightSize);
+            assert.equal(board.elements.find(element => element.id === 'text').fontWeight, 900);
+            await editor.locator('#font-id').selectOption(alternateFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, alternateFont)));
+            assert.deepEqual(await options(), ['0', '200', '300', '400', '500', '600', '700', '800']);
+            assert.equal(await editor.locator('#font-weight').inputValue(), '0');
+            assert.equal(board.elements.find(element => element.id === 'text').fontWeight, 0);
+            await editor.locator('#font-id').selectOption(fixedFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, fixedFont)));
+            assert.equal(await editor.locator('#font-weight').isDisabled(), true);
+            assert.deepEqual(await options(), ['0']);
+
+            for (const [page, stage] of textSurfaces) await waitWeight(page, 'alarm', stage, 700, ' .alarm-remaining');
+            await apply('alarm', { fontWeight: 300 });
+            for (const [page, stage] of textSurfaces) {
+                await waitWeight(page, 'alarm', stage, 300, ' .alarm-remaining');
+                await waitWeight(page, 'alarm', stage, 300, ' .alarm-message');
+            }
+        } finally {
+            await apply('text', { ...original, fontWeight: original.fontWeight ?? 0 });
+            await apply('alarm', { ...alarm, fontWeight: alarm.fontWeight ?? 0 });
+        }
+    });
+
+    await t.test('Font selection refits text in Preview, Program and the viewer', async () => {
+        const original = structuredClone(board.elements.find(element => element.id === 'text'));
+        try {
+            await apply('text', { text: 'MMMMMMMMMMMM', width: 520, height: 220, autoFit: true });
+            await editor.locator(selector('text')).click();
+            assert.equal(await editor.locator('#font-id').inputValue(), defaultFont);
+            const before = await size(editor, 'text');
+            for (const [page, stage] of textSurfaces) await waitSize(page, 'text', before, stage);
+
+            // Use the real FontFace loader with intentionally different metrics.
+            // This makes the re-fit assertion independent of OS-installed fonts.
+            for (const page of [editor, viewer]) await page.evaluate(({ defaultFont, alternateFont }) => {
+                const face = fontId => [...document.fonts].find(item => item.family === 'ilintea-' + fontId);
+                if (face(defaultFont)?.weight !== '100 900') throw new Error('Default weight range was not registered');
+                const alternate = face(alternateFont);
+                if (alternate?.weight !== '200 800') throw new Error('Alternate weight range was not registered');
+                alternate.sizeAdjust = '200%';
+                if (alternate.sizeAdjust !== '200%') throw new Error('FontFace size-adjust is unavailable');
+            }, { defaultFont, alternateFont });
+
+            await editor.locator('#font-id').selectOption(alternateFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, alternateFont)));
+            const changed = await size(editor, 'text');
+            assert.ok(changed < before, 'Larger font metrics should reduce the fitted size');
+            assert.equal(board.elements.find(element => element.id === 'text').fontId, alternateFont);
+            assert.equal(board.elements.find(element => element.id === 'text').fontSize, original.fontSize);
+            for (const [page, stage] of textSurfaces) {
+                await waitSize(page, 'text', changed, stage);
+                assert.ok(await fits(page, 'text', stage));
+            }
+
+            await editor.locator('#font-id').selectOption(defaultFont);
+            await Promise.all(textSurfaces.map(([page, stage]) => waitForFont(page, 'text', stage, defaultFont)));
+            for (const [page, stage] of textSurfaces) await waitSize(page, 'text', before, stage);
+            assert.equal(board.elements.find(element => element.id === 'text').fontId, defaultFont);
+        } finally {
+            await apply('text', original);
+        }
+    });
+
+    await t.test('Borders preserve bounds and auto-fit on all three surfaces', async () => {
+        const surfaces = [editor.locator(selector('text')), editor.locator(selector('text', 'program-stage')), viewer.locator(selector('text'))];
+        const bounds = () => Promise.all(surfaces.map(item => item.evaluate(node =>
+            [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight, node.style.fontSize])));
+        const before = await bounds();
+        for (const enabled of [true, false]) {
+            await apply('text', { border: { enabled, color: '#123456', width: 24 } });
+            for (const item of surfaces) {
+                const shadow = await item.evaluate(node => getComputedStyle(node, '::before').boxShadow);
+                assert.equal(shadow.includes('24px'), enabled);
+            }
+            assert.deepEqual(await bounds(), before);
+        }
+    });
+
+    await t.test('Padding reduces the content area without moving or resizing the frame', async () => {
+        const surfaces = [editor.locator(selector('text')), editor.locator(selector('text', 'program-stage')), viewer.locator(selector('text'))];
+        const original = await size(editor, 'text');
+        try {
+            await apply('text', { padding: { top: 25, bottom: 35, left: 40, right: 60 } });
+            for (const item of surfaces) {
+                const layout = await item.evaluate(node => {
+                    const content = node.firstElementChild;
+                    return [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight,
+                        content.offsetLeft, content.offsetTop, content.offsetWidth, content.offsetHeight];
+                });
+                assert.deepEqual(layout, [80, 120, 400, 160, 40, 25, 300, 100]);
+            }
+            const fitted = await size(editor, 'text');
+            assert.ok(fitted < original);
+            assert.equal(await size(editor, 'text', 'program-stage'), fitted);
+            assert.equal(await size(viewer, 'text'), fitted);
+            await apply('text', { padding: { top: 500, bottom: 500, left: 500, right: 500 } });
+            for (const item of surfaces) {
+                assert.deepEqual(await item.evaluate(node => [node.offsetWidth, node.offsetHeight,
+                    node.firstElementChild.offsetWidth, node.firstElementChild.offsetHeight]), [400, 160, 0, 0]);
+            }
+        } finally {
+            await apply('text', { padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+        }
+        assert.equal(await size(editor, 'text'), original);
+    });
+
     await t.test('Japanese multiline text fits and matches across all three surfaces', async () => {
         const expected = await size(editor, 'text');
-        assert.ok(expected >= 12);
+        assert.ok(expected >= 18);
         await waitSize(editor, 'text', expected, 'program-stage');
         await waitSize(viewer, 'text', expected);
         assert.ok(await fits(editor, 'text'));
@@ -187,16 +352,16 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         await apply('text', { text: 'あ', width: 1000, height: 400, align: 'center' });
         await editor.waitForFunction(selector => parseFloat(document.querySelector(selector).style.fontSize) > 160, selector('text'));
         assert.ok(await fits(editor, 'text'));
-        await apply('text', { text: '長い文章LongText'.repeat(150), width: 80, height: 48 });
-        await waitSize(editor, 'text', 12);
+        await apply('text', { text: '長い文章LongText'.repeat(150), width: 120, height: 72 });
+        await waitSize(editor, 'text', 18);
         assert.equal(await fits(editor, 'text'), false);
         assert.equal(await editor.locator(`${selector('text')} .element-content`).evaluate(node => getComputedStyle(node).overflow), 'hidden');
         await apply('text', { text: '', width: 400, height: 160 });
-        await waitSize(editor, 'text', 12);
+        await waitSize(editor, 'text', 18);
         await apply('text', { text: ' \n\t\n ' });
         await editor.waitForFunction(selector => Number.isFinite(parseFloat(document.querySelector(selector).style.fontSize)), selector('text'));
         await apply('text', { text: 'ドラッグで枠を変更\nEnglish 123', width: 400, height: 160, align: 'left' });
-        await editor.waitForFunction(selector => parseFloat(document.querySelector(selector).style.fontSize) > 12, selector('text'));
+        await editor.waitForFunction(selector => parseFloat(document.querySelector(selector).style.fontSize) > 18, selector('text'));
     });
 
     await t.test('clock and alarm auto-fit switches remain independent of the text setting', async () => {
@@ -248,7 +413,7 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
                     assert.equal(result.align, align);
                 }
             }
-            await apply('text', { text: '長い文章を切り抜いて表示します。'.repeat(100), width: 80, height: 48, autoFit: true });
+            await apply('text', { text: '長い文章を切り抜いて表示します。'.repeat(100), width: 120, height: 72, autoFit: true });
             const clipped = await editor.locator(selector('text')).evaluate(node => {
                 const content = node.firstElementChild;
                 return { frameTop: node.getBoundingClientRect().top, textTop: content.firstElementChild.getBoundingClientRect().top,
@@ -286,7 +451,7 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
         const layouts = [
             { width: 800, height: 260, fontSize: 32, messages: ['残り時間', '残り時間\n複数行のメッセージ', ''], compact: false },
             { width: 500, height: 136, fontSize: 40, messages: ['gyp'], compact: true },
-            { width: 500, height: 56, fontSize: 12, messages: ['gyp', ''], compact: true }
+            { width: 500, height: 84, fontSize: 18, messages: ['gyp', ''], compact: true }
         ];
         try {
             for (const autoFit of [false, true])
@@ -394,5 +559,42 @@ test('auto-fit in Preview, Program and the viewer', { skip: !chromium, timeout: 
     });
     await editor.locator(selector('text')).click();
     if (process.env.ILINTEA_AUTO_FIT_SCREENSHOT) await editor.screenshot({ path: process.env.ILINTEA_AUTO_FIT_SCREENSHOT });
+    await t.test('custom ratios apply once and sync to both monitors and the fullscreen viewer', async () => {
+        await editor.locator('#open-settings').click();
+        const ratio = editor.locator('#aspect-ratio');
+        const x = editor.locator('#ratio-x'), y = editor.locator('#ratio-y');
+        await ratio.selectOption('custom');
+        assert.deepEqual([await x.inputValue(), await y.inputValue()], ['16', '9']);
+        await x.fill('1');
+        await y.fill('99');
+        await editor.locator('#apply-ratio').click();
+        await editor.locator('#notice').waitFor({ state: 'visible' });
+        assert.equal(board.canvas.aspectRatio, '16:9');
+        await x.fill('9');
+        await y.fill('16');
+        await apply('clock', { clockShowSeconds: false });
+        assert.deepEqual([await x.inputValue(), await y.inputValue()], ['9', '16']);
+        assert.equal(board.canvas.aspectRatio, '16:9');
+        await editor.locator('#apply-ratio').click();
+        for (const [page, id] of [[editor, 'stage'], [editor, 'program-stage'], [viewer, 'stage']])
+            await page.waitForFunction(id => {
+                const rect = document.getElementById(id).getBoundingClientRect();
+                return Math.abs(rect.width / rect.height - 9 / 16) < .001;
+            }, id);
+        await ratio.selectOption('4:3');
+        await x.waitFor({ state: 'hidden' });
+        await viewer.waitForFunction(() => document.getElementById('stage').style.height === '1440px');
+        await ratio.selectOption('16:9');
+        await viewer.waitForFunction(() => document.getElementById('stage').style.height === '1080px');
+        await editor.locator('.settings-close').click();
+        await viewer.locator('#fullscreen').click();
+        for (const width of [1920, 3840]) {
+            await viewer.setViewportSize({ width, height: width * 9 / 16 });
+            await viewer.waitForFunction(width => {
+                const rect = document.getElementById('stage').getBoundingClientRect();
+                return document.fullscreenElement && rect.width === width && rect.height === width * 9 / 16;
+            }, width);
+        }
+    });
     assert.deepEqual(errors, []);
 });

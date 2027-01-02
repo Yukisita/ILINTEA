@@ -37,6 +37,20 @@ internal static class ImageDataTests
                 for (var length = 0; length < bytes.Length; length++)
                     Equal<string?>(null, ImageData.DetectContentType(bytes[..length]));
         });
+        Check("JPEG accepts data after the primary image terminator", () =>
+        {
+            var jpeg = ImageFixtures.Jpeg;
+            Equal("image/jpeg", ImageData.DetectContentType([.. jpeg, 1, 2, 3]));
+            Equal("image/jpeg", ImageData.DetectContentType([.. jpeg, .. jpeg, 1, 2, 3]));
+        });
+        Check("A JPEG terminator inside metadata does not complete a truncated image", () =>
+        {
+            var jpeg = ImageFixtures.Jpeg;
+            byte[] appSegment = [0xff, 0xef, 0x00, 0x04, 0xff, 0xd9];
+            Equal("image/jpeg", ImageData.DetectContentType([.. jpeg[..2], .. appSegment, .. jpeg[2..]]));
+            Equal<string?>(null, ImageData.DetectContentType([.. jpeg[..2], .. appSegment, .. jpeg[2..^2]]));
+            Equal<string?>(null, ImageData.DetectContentType([.. jpeg[..^2], .. jpeg]));
+        });
         Check("PNG chunk corruption, missing pixels and invalid chunk lengths are rejected", () =>
         {
             var png = ImageFixtures.Png;

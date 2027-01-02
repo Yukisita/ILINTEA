@@ -4,7 +4,9 @@ let defaults = {};
 let messages = {};
 
 async function loadCatalog(language) {
-    const response = await fetch(new URL(`./i18n/${language}.json`, import.meta.url));
+    const url = new URL(`./i18n/${language}.json`, import.meta.url);
+    url.search = new URL(import.meta.url).search;
+    const response = await fetch(url);
     if (!response.ok) throw new Error(`i18n/${language}.json: ${response.status}`);
     return response.json();
 }

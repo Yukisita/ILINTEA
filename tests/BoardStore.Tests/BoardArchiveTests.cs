@@ -18,15 +18,15 @@ internal static class BoardArchiveTests
             source.Update(text.Id, new(45, 90, 500, 150, "保存\n\"text\" 🌟", 80, "#abcdef", "center", true));
             var time = source.Add("clock")!;
             source.Update(time.Id, new(null, null, null, null, null, null, null, null, null,
-                ClockHourFormat: 12, ClockShowSeconds: false));
+                ClockHourFormat: 12, ClockShowSeconds: false, BackgroundColor: "#2468ac"));
             var image = source.Add("image", new(ImageFixtures.Png, "image/png"))!;
             source.ReplaceImage(image.Id, new(ImageFixtures.Jpeg, "image/jpeg"));
             source.Update(image.Id, new(source.Snapshot().Canvas.Width - 135.1,
                 source.Snapshot().Canvas.Height - 320.1, 135.1, 320.1, null, null, null, null, null));
             var script = source.Add("script", text: "原稿\nline 2")!;
             source.ControlScript(script.Id, new("speed", 75));
-            source.ControlScript(script.Id, new("play", null));
             source.ScheduleDisplay(script.Id, 10);
+            source.ControlScript(script.Id, new("play", null));
             var alarm = source.Add("alarm", text: "終了 🌟", countdownText: "カウント中\nremaining")!;
             source.ScheduleAlarm(alarm.Id, new(clock.Now.AddSeconds(1)));
             clock.Now += TimeSpan.FromSeconds(2);
@@ -107,7 +107,7 @@ internal static class BoardArchiveTests
             }
         });
 
-        await Run("Edited scripts are separate UTF-8 files referenced from the version 1 manifest", async () =>
+        await Run("Edited scripts are separate UTF-8 files referenced from the current manifest", async () =>
         {
             var source = new BoardStore();
             var caption = source.Add("text")!;
@@ -123,7 +123,7 @@ internal static class BoardArchiveTests
             {
                 using var manifestReader = new StreamReader(zip.GetEntry("settings.json")!.Open());
                 var manifest = JsonNode.Parse(await manifestReader.ReadToEndAsync())!;
-                Equal(1, manifest["version"]!.GetValue<int>());
+                Equal(BoardArchive.CurrentVersion, manifest["version"]!.GetValue<int>());
                 foreach (var saved in manifest["elements"]!.AsArray())
                 {
                     if (saved!["kind"]!.GetValue<string>() != "script")
@@ -172,7 +172,127 @@ internal static class BoardArchiveTests
             Equal<ScreenHighlight?>(null, target.Snapshot().Highlight);
         });
 
-        // A fixed fixture protects the current contract independently of the exporter.
+        await Run("Scenes restore in order with fresh IDs, entry visibility and no running timers or fades", async () =>
+        {
+            var clock = new SceneClock();
+            var board = new BoardStore(clock);
+            SceneProgress State() => board.Snapshot().Scenes!;
+            var first = State().Items.Single().Id;
+            var title = board.Add("text")!;
+            board.Update(title.Id, new(null, null, null, null, "Title", null, null, null, true));
+            var second = board.ControlScenes(new(State().Version, "add", first))!.Scenes!.Items[1].Id;
+            var script = board.Add("script", text: "本文", sceneId: second)!;
+            var hidden = board.Add("clock", sceneId: second)!;
+            board.Update(hidden.Id, new(null, null, null, null, null, null, null, null, null, ShowOnEntry: false));
+            board.ControlScenes(new(State().Version, "add", second));
+            board.ControlScenes(new(State().Version, "edit", first, "開始", "delay", 3, 5000));
+            board.ControlScenes(new(State().Version, "edit", second, "本編", "time", 300));
+            board.ControlScenes(new(State().Version, "next", first));
+            var stale = clock.Fire;
+            var before = board.Snapshot();
+            Assert(before.Scenes!.DueAt != null && before.Scenes.FadeMs > 0, "Missing live state before save");
+            using var archive = new MemoryStream(await SaveAsync(board));
+            AssertUnchanged(before, board.Snapshot());
+            var result = await BoardArchive.RestoreAsync(archive, board);
+            var progress = result.Scenes!;
+            Equal(new SceneProgress(before.Scenes.Version + 1, progress.Items), progress);
+            Equal(3, progress.Items.Length);
+            var a = progress.Items[0];
+            var b = progress.Items[1];
+            Equal(("開始", "delay", 3, 5000), (a.Name, a.Mode, a.Seconds, a.FadeMs));
+            Equal(("本編", "time", 300, 0), (b.Name, b.Mode, b.Seconds, b.FadeMs));
+            Equal(0, progress.Items[2].Elements.Length);
+            Assert(!progress.Items.Any(s => before.Scenes.Items.Any(old => old.Id == s.Id)), "Scene ID reused");
+            Equal("Title", result.Elements.Single(e => e.Visible && e.Id == a.Elements.Single()).Text);
+            var restoredScript = result.Elements.Single(e => e.Kind == "script");
+            Assert(!restoredScript.Visible && restoredScript.ShowOnEntry && restoredScript.Id != script.Id &&
+                b.Elements.Contains(restoredScript.Id), "Off-air script lost its entry visibility or membership");
+            Assert(!result.Elements.Single(e => e.Kind == "clock").ShowOnEntry, "Hidden clock was enabled");
+            stale();
+            AssertUnchanged(result, board.Snapshot());
+            var next = board.ControlScenes(new(State().Version, "next", a.Id))!;
+            Equal("本文", next.Elements.Single(e => e.Visible).Text);
+            Equal(5000, next.Scenes!.FadeMs);
+            board.ControlScenes(new(State().Version, "previous", b.Id));
+            Assert(State().DueAt != null, "Saved delay did not resume on re-entry");
+            clock.Fire();
+            Equal(1, State().Current);
+        });
+
+        await Run("Background-only output is not saved and all 100 scenes can be restored", async () =>
+        {
+            var board = new BoardStore();
+            var first = board.Snapshot().Scenes!.Items[0].Id;
+            var text = board.Add("text")!;
+            board.Update(text.Id, new(null, null, null, null, null, null, null, null, true));
+            for (var i = 1; i < 100; i++)
+                board.ControlScenes(new(board.Snapshot().Scenes!.Version, "add", first));
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "background", first));
+            using var archive = new MemoryStream(await SaveAsync(board));
+            var result = await BoardArchive.RestoreAsync(archive, board);
+            Equal(100, result.Scenes!.Items.Length);
+            Assert(!result.Scenes.BackgroundOnly && result.Elements.Single().Visible, "Saved temporary background state");
+        });
+
+        await Run("Invalid scenes and incomplete memberships leave the board unchanged", async () =>
+        {
+            var board = new BoardStore();
+            board.Add("text");
+            using var zip = new ZipArchive(new MemoryStream(await SaveAsync(board)), ZipArchiveMode.Read);
+            using var reader = new StreamReader(zip.GetEntry("settings.json")!.Open());
+            var original = JsonNode.Parse(await reader.ReadToEndAsync())!;
+            var scene = original["scenes"]![0]!;
+            foreach (var change in new Action<JsonNode>[]
+            {
+                s => s["id"] = Guid.Empty,
+                s => s["name"] = new string('a', 61),
+                s => s["mode"] = "invalid",
+                s => s["seconds"] = 1,
+                s => s["mode"] = "delay",
+                s => { s["mode"] = "delay"; s["seconds"] = 86401; },
+                s => { s["mode"] = "time"; s["seconds"] = 86400; },
+                s => s["effect"] = "unknown",
+                s => s["effect"] = "Fade",
+                s => s["fadeMs"] = 100,
+                s => { s["effect"] = "Fade"; s["fadeMs"] = 5001; },
+                s => s.AsObject().Remove("fadeMs"),
+                s => s["elementIds"] = null,
+                s => s["elementIds"] = new JsonArray(),
+                s => s["elementIds"]![0] = Guid.NewGuid(),
+                s => s["elementIds"]!.AsArray().Add(s["elementIds"]![0]!.DeepClone())
+            })
+            {
+                var json = original.DeepClone();
+                change(json["scenes"]![0]!);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+            foreach (var duplicateId in new[] { true, false })
+            {
+                var json = original.DeepClone();
+                var extra = scene.DeepClone();
+                if (duplicateId) extra["elementIds"] = new JsonArray();
+                else extra["id"] = Guid.NewGuid();
+                json["scenes"]!.AsArray().Add(extra);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+            var excess = new JsonArray();
+            for (var i = 0; i < 101; i++)
+            {
+                var item = scene.DeepClone();
+                item["id"] = Guid.NewGuid();
+                if (i > 0) item["elementIds"] = new JsonArray();
+                excess.Add(item);
+            }
+            foreach (var invalid in new JsonArray?[] { null, new(), new((JsonNode?)null), excess })
+            {
+                original["scenes"] = invalid;
+                await RejectUnchangedAsync(CreateArchive(original.ToJsonString()), "errors.settingsFileFormat");
+            }
+            original.AsObject().Remove("scenes");
+            await RejectUnchangedAsync(CreateArchive(original.ToJsonString()), "errors.settingsFileFormat");
+        });
+
+        // A fixed fixture protects the legacy contract independently of the exporter.
         const string currentManifest = """
             {
               "format": "ILINTEA", "version": 1,
@@ -183,19 +303,464 @@ internal static class BoardArchiveTests
               }]
             }
             """;
-        await Run("Current settings files use defaults for omitted optional fields", async () =>
+        await Run("Existing settings retain their original values for omitted optional fields", async () =>
         {
             var target = new BoardStore();
             using var archive = new MemoryStream(CreateArchive(currentManifest));
             var restored = await BoardArchive.RestoreAsync(archive, target);
             Equal(new CanvasSettings(), restored.Canvas);
+            var scene = restored.Scenes!.Items.Single();
+            Equal("manual", scene.Mode);
+            Equal(0, scene.FadeMs);
             var element = restored.Elements.Single();
+            Equal(element.Id, scene.Elements.Single());
             Equal("", element.Text);
             Equal(64, element.FontSize);
+            Equal("noto-sans-jp", element.FontId);
+            Equal(10, element.X);
+            Equal(20, element.Y);
+            Equal(200, element.Width);
+            Equal(100, element.Height);
             Assert(!element.AutoFit, "Legacy settings enabled auto-fit");
             Equal("#ffffff", element.Color);
+            Equal("transparent", element.BackgroundColor);
             Equal("left", element.Align);
             Assert(!element.Visible && element.CountdownText == "", "Optional fields lost their defaults");
+        });
+
+        await Run("Portrait layouts retain saved values and custom ratios survive re-export", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["canvas"]!["aspectRatio"] = "9:16";
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["padding"] = JsonNode.Parse("""{"top":1,"bottom":2,"left":3,"right":4}""");
+            saved["border"] = JsonNode.Parse("""{"enabled":true,"color":"#123456","width":100}""");
+            saved["raffleButton"] = JsonNode.Parse("""{"x":640,"y":1232,"width":80,"height":48}""");
+            var board = new BoardStore();
+            using var legacy = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var restored = await BoardArchive.RestoreAsync(legacy, board);
+            Equal(1080, restored.Canvas.Width);
+            Equal(1920, restored.Canvas.Height);
+            var element = restored.Elements.Single();
+            Equal(new PaddingSettings(1, 2, 3, 4), element.Padding);
+            Equal(100, element.Border.Width);
+            Equal(640, element.RaffleButton!.X);
+            Equal(1232, element.RaffleButton.Y);
+            Equal(120, element.RaffleButton.Width);
+            Equal(72, element.RaffleButton.Height);
+            board.UpdateCanvas(new("3440:1440", null));
+            var expected = board.Snapshot().Elements.Single();
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var reloaded = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("3440:1440", reloaded.Canvas.AspectRatio);
+            var actual = reloaded.Elements.Single();
+            Equal(expected with { Id = actual.Id }, actual);
+        });
+
+        await Run("An element background can return to transparent without changing its text color", async () =>
+        {
+            var board = new BoardStore();
+            var alarm = board.Add("alarm")!;
+            Equal("#ffffff", alarm.Color);
+            Equal("transparent", alarm.BackgroundColor);
+            var colored = board.Update(alarm.Id, new(null, null, null, null, null, null, "#332701", null, null,
+                BackgroundColor: "#fff3cd"))!;
+            Equal("#fff3cd", colored.BackgroundColor);
+            var transparent = board.Update(alarm.Id, new(null, null, null, null, null, null, null, null, null,
+                BackgroundColor: "transparent"))!;
+            Equal("transparent", transparent.BackgroundColor);
+            Equal("#332701", transparent.Color);
+        });
+
+        await Run("Invalid element background colors are rejected on import", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
+        await Run("Raffle archives preserve presentation and duration and accept omitted settings", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var old = await BoardArchive.RestoreAsync(oldArchive, board);
+            Equal<string?>(null, old.Elements.Single().RafflePresentation);
+            Equal<int?>(null, old.Elements.Single().RaffleDurationSeconds);
+
+            saved["rafflePresentation"] = "countdown";
+            using var countdownArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            await BoardArchive.RestoreAsync(countdownArchive, board);
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = await BoardArchive.RestoreAsync(exported, new BoardStore());
+            Equal("countdown", restored.Elements.Single().RafflePresentation);
+            Equal<RaffleSnapshot?>(null, restored.Elements.Single().Raffle);
+            Equal<int?>(null, restored.Elements.Single().RaffleDurationSeconds);
+
+            foreach (var seconds in new[] { 1, 15 })
+            {
+                var presentation = seconds == 1 ? "countdown" : "shuffle-full";
+                saved["rafflePresentation"] = presentation;
+                saved["raffleDurationSeconds"] = seconds;
+                using var configured = new MemoryStream(CreateArchive(json.ToJsonString()));
+                await BoardArchive.RestoreAsync(configured, board);
+                using var roundTrip = new MemoryStream(await SaveAsync(board));
+                restored = await BoardArchive.RestoreAsync(roundTrip, new BoardStore());
+                Equal(presentation, restored.Elements.Single().RafflePresentation);
+                Equal<int?>(seconds, restored.Elements.Single().RaffleDurationSeconds);
+            }
+
+            foreach (var seconds in new[] { 0, 16 })
+            {
+                saved["raffleDurationSeconds"] = seconds;
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
+        await Run("Borders default by kind and survive edits, scaling and archive restore", async () =>
+        {
+            foreach (var kind in new[] { "text", "clock", "image", "script", "raffle", "alarm" })
+            {
+                var expected = kind == "alarm" ? new BorderSettings(true, "#ffc107", 6) : new(false, "#ffffff", 3);
+                Equal(expected, new BoardStore().Add(kind)!.Border);
+                var legacy = JsonNode.Parse(currentManifest)!;
+                legacy["elements"]![0]!["kind"] = kind;
+                var id = Guid.Parse(legacy["elements"]![0]!["id"]!.GetValue<string>());
+                if (kind == "script") legacy["elements"]![0]!["scriptFile"] = $"scripts/{id:N}.txt";
+                var manifest = legacy.ToJsonString();
+                using var stream = new MemoryStream(kind switch
+                {
+                    "image" => CreateArchive(manifest, $"images/{id:N}", ImageFixtures.Png),
+                    "script" => CreateArchive(manifest, $"scripts/{id:N}.txt", "test"u8.ToArray()),
+                    _ => CreateArchive(manifest)
+                });
+                Equal(expected, (await BoardArchive.RestoreAsync(stream, new BoardStore())).Elements.Single().Border);
+            }
+
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new BorderSettings(true, "#ffffff", 2), raffle.RaffleButton!.Border);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Border: new(false, "#123456", 100), RaffleButtonBorder: new(true, "#abcdef", 1));
+            Assert(patch.IsValid(), "Valid border rejected");
+            var updated = board.Update(raffle.Id, patch)!;
+            Equal(raffle with { Border = patch.Border!, RaffleButton = raffle.RaffleButton with { Border = patch.RaffleButtonBorder! } }, updated);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Border, restored.Border);
+            Equal(patch.RaffleButtonBorder, restored.RaffleButton!.Border);
+        });
+
+        await Run("Font catalog only serves startup files with valid containers and known IDs", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-test-");
+            try
+            {
+                var source = Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf");
+                var bytes = await File.ReadAllBytesAsync(source);
+                var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                var path = Path.Combine(directory.FullName, "test.ttf");
+                await File.WriteAllBytesAsync(path, bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                Assert(catalog.Contains(id), "Valid TTF was not detected");
+                var entry = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())![0]!;
+                Equal("Noto Sans JP", entry["name"]!.GetValue<string>());
+                Equal("100 900", entry["weight"]!.GetValue<string>());
+                Assert(!catalog.Contains("../test.ttf"), "A file path was accepted");
+                await File.WriteAllBytesAsync(path, bytes[..64]);
+                Assert(catalog.Contains(id), "Changing a file changed the startup catalog");
+                var invalid = FontCatalog.Load(directory.FullName);
+                Assert(!invalid.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes[..64]))),
+                    "Truncated TTF was accepted");
+                Assert(FontCatalog.Load(Path.GetDirectoryName(source)!).Contains("noto-sans-jp"), "Missing default");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+
+        await Run("Font catalog rejects empty tables, corrupt font data and invalid compressed payloads", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-validation-");
+            try
+            {
+                var ttf = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fonts", "NotoSansJP-VariableFont_wght.ttf"));
+                var corrupt = (byte[])ttf.Clone();
+                int tableOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corrupt.AsSpan(20));
+                corrupt[tableOffset] ^= 0xFF;
+                var woff = FontFixtures.AsWoff(ttf);
+                var woff2 = FontFixtures.AsWoff2(ttf);
+                var corruptWoff = (byte[])woff.Clone();
+                int compressedOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(corruptWoff.AsSpan(48));
+                corruptWoff[compressedOffset] ^= 0xFF;
+                var valid = new[] { ("valid.ttf", ttf), ("valid.woff", woff), ("valid.woff2", woff2) };
+                var invalid = new[] {
+                    ("empty.ttf", FontFixtures.EmptySfnt()), ("corrupt.ttf", corrupt),
+                    ("corrupt.woff", corruptWoff), ("corrupt.woff2", FontFixtures.AsWoff2(ttf, true)),
+                    ("wrong.otf", woff), ("truncated.woff2", woff2[..64])
+                };
+                foreach (var (name, bytes) in valid.Concat(invalid))
+                    await File.WriteAllBytesAsync(Path.Combine(directory.FullName, name), bytes);
+                var catalog = FontCatalog.Load(directory.FullName);
+                foreach (var (name, bytes) in valid)
+                    Assert(catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Valid {name} was rejected");
+                foreach (var (name, bytes) in invalid.Where(f => f.Item1 != "wrong.otf"))
+                    Assert(!catalog.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))), $"Invalid {name} was accepted");
+                // A mislabelled file has the same hash as the valid WOFF, so
+                // test the extension mismatch separately.
+                Assert(!FontValidation.TryValidate(woff, ".otf", 32 * 1024 * 1024, out _), "An incorrect extension was accepted");
+                Assert(FontValidation.TryValidate(ttf, ".otf", 32 * 1024 * 1024, out var family), "OpenType with TrueType outlines was rejected");
+                Equal("Noto Sans JP", family.Family);
+                Assert(family.Style is null, "A variable font should not be labelled with a fixed style");
+                Equal("100 900", family.Weight);
+                var entries = System.Text.Json.JsonSerializer.SerializeToNode(catalog.List())!.AsArray();
+                Equal(valid.Length, entries.Count);
+                foreach (var entry in entries)
+                {
+                    Equal("Noto Sans JP", entry!["name"]!.GetValue<string>());
+                    Equal("100 900", entry["weight"]!.GetValue<string>());
+                }
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+        await Run("Font family names prefer typographic families and Japanese names, with safe fallbacks", () =>
+        {
+            var table = FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy Thin")),
+                (3, 1, 0x0409, 16, Encoding.BigEndianUnicode.GetBytes("Example")),
+                (3, 1, 0x0411, 16, Encoding.BigEndianUnicode.GetBytes("サンプル")));
+            Equal("サンプル", FontNames.ReadFamilyName(table));
+            Equal("Bold", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Regular")),
+                (3, 1, 0x0409, 17, Encoding.BigEndianUnicode.GetBytes("Bold")))));
+            Equal("Italic", FontNames.ReadStyleName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 2, Encoding.BigEndianUnicode.GetBytes("Italic")))));
+            Equal("Legacy", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 1, Encoding.BigEndianUnicode.GetBytes("Legacy")),
+                (3, 1, 0x0411, 16, new byte[] { 0xd8, 0x00 }))));
+            Equal("Mac Family", FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (1, 0, 0, 1, Encoding.ASCII.GetBytes("Mac Family")))));
+            Assert(FontNames.ReadFamilyName(FontFixtures.NameTable(
+                (3, 1, 0x0409, 4, Encoding.BigEndianUnicode.GetBytes("Full Name")),
+                (3, 1, 0x0411, 1, Encoding.BigEndianUnicode.GetBytes("bad\u0000name")))) is null,
+                "Missing or unusable family name should fall back to the filename");
+            return Task.CompletedTask;
+        });
+
+        await Run("Variable font weight ranges use the wght axis and ignore invalid or missing ranges", () =>
+        {
+            var table = new byte[56];
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(0), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(4), 16);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(6), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(8), 2);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(10), 20);
+            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(14), 12);
+            "wdth"u8.CopyTo(table.AsSpan(16));
+            "wght"u8.CopyTo(table.AsSpan(36));
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(40), 200 * 65536 + 32768);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(44), 400 * 65536);
+            BinaryPrimitives.WriteInt32BigEndian(table.AsSpan(48), 800 * 65536);
+            Equal("200.5 800", FontValidation.ReadWeightRange(table));
+
+            Assert(FontValidation.ReadWeightRange(table.AsSpan(0, 55)) is null, "Truncated axis was accepted");
+            var invalidStride = (byte[])table.Clone();
+            BinaryPrimitives.WriteUInt16BigEndian(invalidStride.AsSpan(10), 0);
+            Assert(FontValidation.ReadWeightRange(invalidStride) is null, "Invalid axis record size was accepted");
+            var invalidRange = (byte[])table.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 1001 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Out-of-range CSS weight was accepted");
+            BinaryPrimitives.WriteInt32BigEndian(invalidRange.AsSpan(48), 100 * 65536);
+            Assert(FontValidation.ReadWeightRange(invalidRange) is null, "Reversed weight range was accepted");
+            var duplicateAxis = (byte[])table.Clone();
+            table.AsSpan(36, 20).CopyTo(duplicateAxis.AsSpan(16));
+            Assert(FontValidation.ReadWeightRange(duplicateAxis) is null, "Duplicate weight axes were accepted");
+            "opsz"u8.CopyTo(table.AsSpan(36));
+            Assert(FontValidation.ReadWeightRange(table) is null, "A non-weight axis was used");
+            Assert(FontValidation.ReadWeightRange([]) is null, "A missing table was used");
+            return Task.CompletedTask;
+        });
+
+        await Run("Font selection survives ZIP restore without font files", async () =>
+        {
+            var board = new BoardStore();
+            var text = board.Add("text")!;
+            Equal("noto-sans-jp", text.FontId);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                FontId: new string('A', 64), FontWeight: 650.5);
+            Assert(patch.IsValid(), "Valid font ID rejected");
+            Assert(!(patch with { FontId = "../fonts/file.ttf" }).IsValid(), "Invalid font ID accepted");
+            board.Update(text.Id, patch);
+            using var saved = new MemoryStream(await SaveAsync(board));
+            using (var zip = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: true))
+                Equal("settings.json", zip.Entries.Single().FullName);
+            saved.Position = 0;
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.FontId, restored.FontId);
+            Equal(patch.FontWeight!.Value, restored.FontWeight);
+        });
+
+        await Run("Font weight changes are validated against the current font and reset on font changes", async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("ILINTEA-font-weight-");
+            try
+            {
+                const string fileName = "NotoSansJP-VariableFont_wght.ttf";
+                var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "fonts", fileName));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, fileName), bytes);
+                var variableId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "other.ttf"), bytes);
+                // A fixture without the fvar table name has no adjustable weight metadata.
+                var fixedBytes = (byte[])bytes.Clone();
+                int count = BinaryPrimitives.ReadUInt16BigEndian(fixedBytes.AsSpan(4));
+                int axis = Enumerable.Range(0, count).Select(i => 12 + 16 * i)
+                    .Single(i => fixedBytes.AsSpan(i, 4).SequenceEqual("fvar"u8));
+                "test"u8.CopyTo(fixedBytes.AsSpan(axis, 4));
+                await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "fixed.ttf"), fixedBytes);
+                var fixedId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fixedBytes));
+                var fonts = FontCatalog.Load(directory.FullName);
+                Assert(fonts.Contains(fixedId) && fonts.Contains(variableId), "Font fixtures were not loaded");
+                foreach (var value in new[] { 100d, 450.5, 900 })
+                    Assert(fonts.SupportsWeight(FontCatalog.DefaultId, value), "Supported weight was rejected");
+                foreach (var value in new[] { 0d, 99, 901, double.NaN, double.PositiveInfinity })
+                    Assert(!fonts.SupportsWeight(FontCatalog.DefaultId, value), "Unsupported weight was accepted");
+                Assert(!fonts.SupportsWeight(fixedId, 400), "A fixed font exposed a variable weight");
+
+                var board = new BoardStore();
+                var text = board.Add("text")!;
+                var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+                Element? Update(ElementPatch change, bool expectedInvalid = false)
+                {
+                    var result = board.Update(text.Id, change, null, fonts, out var conflict, out var invalid);
+                    Assert(!conflict && invalid == expectedInvalid, "Unexpected patch result");
+                    return result;
+                }
+                Equal(0d, text.FontWeight);
+                Equal(750d, Update(patch with { FontWeight = 750 })!.FontWeight);
+                var before = board.Snapshot();
+                Equal(null, Update(patch with { FontWeight = 950 }, true));
+                Equal(null, Update(patch with { FontId = fixedId, FontWeight = 700 }, true));
+                Equal(before.Revision, board.Snapshot().Revision);
+                Equal(before.Elements.Single(), board.Snapshot().Elements.Single());
+                Equal(750d, Update(patch with { Text = "updated" })!.FontWeight);
+                Equal(0d, Update(patch with { FontId = variableId })!.FontWeight);
+                Equal(600d, Update(patch with { FontWeight = 600 })!.FontWeight);
+                Equal(0d, Update(patch with { FontId = fixedId })!.FontWeight);
+                Equal(null, Update(patch with { FontWeight = 400 }, true));
+                Equal(500d, Update(patch with { FontId = FontCatalog.DefaultId, FontWeight = 500 })!.FontWeight);
+                Equal(0d, Update(patch with { FontWeight = 0 })!.FontWeight);
+                foreach (var value in new[] { -1d, 0.5, 1001, double.NaN, double.PositiveInfinity })
+                    Assert(!(patch with { FontWeight = value }).IsValid(), "Invalid weight passed patch validation");
+            }
+            finally { directory.Delete(recursive: true); }
+        });
+
+        await Run("Font weights survive scene duplication and ZIP restore without changing legacy weights", async () =>
+        {
+            var board = new BoardStore();
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+            foreach (var kind in new[] { "text", "clock", "script", "alarm", "raffle" })
+            {
+                var element = board.Add(kind)!;
+                board.Update(element.Id, patch with { FontWeight = 650.5 });
+            }
+            var image = board.Add("image", new(ImageFixtures.Png, "image/png"))!;
+            Equal(0d, board.Update(image.Id, patch with { FontWeight = 900 })!.FontWeight);
+            var state = board.Snapshot().Scenes!;
+            Assert(board.ControlScenes(new(state.Version, "copy", state.Items.Single().Id)) is not null,
+                "Scene duplication failed");
+            var elements = board.Snapshot().Elements;
+            Equal(12, elements.Length);
+            Assert(elements.All(element => element.FontWeight == (element.Kind == "image" ? 0 : 650.5)),
+                "Scene duplication lost a font weight");
+            using var archive = new MemoryStream(await SaveAsync(board));
+            var restored = await BoardArchive.RestoreAsync(archive, new BoardStore());
+            Assert(restored.Elements.All(element => element.FontWeight == (element.Kind == "image" ? 0 : 650.5)),
+                "ZIP restoration lost a font weight");
+            using var legacy = new MemoryStream(CreateArchive(currentManifest));
+            var old = await BoardArchive.RestoreAsync(legacy, new BoardStore());
+            Assert(old.Elements.All(element => element.FontWeight == 0), "Legacy weights were changed");
+            foreach (var weight in new[] { -1d, 0.5, 1001 })
+            {
+                var json = JsonNode.Parse(currentManifest)!;
+                json["elements"]![0]!["fontWeight"] = weight;
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
+        await Run("Element and button padding are independent and survive archive restore", async () =>
+        {
+            var board = new BoardStore();
+            var raffle = board.Add("raffle")!;
+            Equal(new PaddingSettings(0, 0, 0, 0), raffle.Padding);
+            Equal(raffle.Padding, raffle.RaffleButton!.Padding);
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                Padding: new(10, 20, 30, 40), RaffleButtonPadding: new(4, 3, 2, 1));
+            Assert(patch.IsValid(), "Valid padding rejected");
+            board.Update(raffle.Id, patch);
+            board.UpdateCanvas(new("9:16", null));
+            using var saved = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(saved, new BoardStore())).Elements.Single();
+            Equal(patch.Padding, restored.Padding);
+            Equal(patch.RaffleButtonPadding, restored.RaffleButton!.Padding);
+
+            var invalid = new PaddingSettings(0, 0, 0, -1);
+            Assert(!(patch with { Padding = invalid }).IsValid() && !(patch with { RaffleButtonPadding = invalid }).IsValid(),
+                "Invalid padding accepted");
+            var json = JsonNode.Parse(currentManifest)!;
+            json["elements"]![0]!["padding"] = System.Text.Json.JsonSerializer.SerializeToNode(invalid);
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+        });
+
+        await Run("Invalid borders are rejected in patches and archives", async () =>
+        {
+            var patch = new ElementPatch(null, null, null, null, null, null, null, null, null);
+            foreach (var border in new BorderSettings[] { new(true, "red", 2), new(false, "#112233", 0), new(true, "#112233", 101) })
+            {
+                Assert(!(patch with { Border = border }).IsValid() && !(patch with { RaffleButtonBorder = border }).IsValid(),
+                    "Invalid border accepted");
+                var json = JsonNode.Parse(currentManifest)!;
+                json["elements"]![0]!["border"] = System.Text.Json.JsonSerializer.SerializeToNode(border);
+                await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
+            }
+        });
+
+        await Run("Raffle button backgrounds are independent and survive layout changes and archives", async () =>
+        {
+            var json = JsonNode.Parse(currentManifest)!;
+            var saved = json["elements"]![0]!;
+            saved["kind"] = "raffle";
+            saved["backgroundColor"] = "#123456";
+            saved["raffleButton"] = JsonNode.Parse("""{"x":1000,"y":250,"width":232,"height":112}""");
+            var board = new BoardStore();
+            using var oldArchive = new MemoryStream(CreateArchive(json.ToJsonString()));
+            var original = (await BoardArchive.RestoreAsync(oldArchive, board)).Elements.Single();
+            Equal("transparent", original.RaffleButton!.BackgroundColor);
+            Equal(new BorderSettings(true, "#ffffff", 1), original.RaffleButton.Border);
+
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "#987654"));
+            board.Update(original.Id, new(null, null, null, null, null, null, null, null, null,
+                RaffleButtonX: 900));
+            board.UpdateCanvas(new("9:16", null));
+            var expectedButton = board.Snapshot().Elements.Single().RaffleButton!;
+            Equal("#987654", expectedButton.BackgroundColor);
+
+            using var exported = new MemoryStream(await SaveAsync(board));
+            var restored = (await BoardArchive.RestoreAsync(exported, new BoardStore())).Elements.Single();
+            Equal(expectedButton, restored.RaffleButton!);
+            Equal("#123456", restored.BackgroundColor);
+
+            var clear = new ElementPatch(null, null, null, null, null, null, null, null, null,
+                RaffleButtonBackgroundColor: "transparent");
+            Assert(clear.IsValid() && !(clear with { RaffleButtonBackgroundColor = "red" }).IsValid(),
+                "Button background patch validation did not match element backgrounds");
+            Equal("transparent", board.Update(original.Id, clear)!.RaffleButton!.BackgroundColor);
+
+            saved["raffleButton"]!["backgroundColor"] = "red";
+            await RejectUnchangedAsync(CreateArchive(json.ToJsonString()), "errors.settingsFileFormat");
         });
 
         await Run("Legacy text, clocks and alarms retain manual sizing when auto-fit is omitted", async () =>
@@ -289,6 +854,8 @@ internal static class BoardArchiveTests
                 1024L * 1024 * 1024 + 1), "errors.settingsFileSize");
             await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes,
                 CompressionLevel.NoCompression), scriptName, 1), "errors.settingsFileSize");
+            await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes),
+                scriptName, 1), "errors.settingsFileFormat");
             await RejectUnchangedAsync(WithEntryLength(CreateArchive(json, scriptName, bytes,
                 CompressionLevel.NoCompression), scriptName, bytes.Length + 1), "errors.settingsFileFormat");
             // A permitted declared size must not cause an allocation of that size for a tiny entry.
@@ -321,11 +888,36 @@ internal static class BoardArchiveTests
             Equal(0L, oversized.EntryBytesRead);
         });
 
+        await Run("A damaged scene name cannot replace a running board even if the JSON is valid", async () =>
+        {
+            var clock = new SceneClock();
+            var board = new BoardStore(clock);
+            var first = board.Snapshot().Scenes!.Items[0].Id;
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "add", first));
+            board.ControlScenes(new(board.Snapshot().Scenes!.Version, "edit", first, "Opening", "delay", 5));
+            var before = board.Snapshot();
+            using var original = new ZipArchive(new MemoryStream(await SaveAsync(board)), ZipArchiveMode.Read);
+            using var reader = new StreamReader(original.GetEntry("settings.json")!.Open());
+            var bytes = CreateArchive(await reader.ReadToEndAsync(), compression: CompressionLevel.NoCompression);
+            var offset = bytes.AsSpan().IndexOf("Opening"u8);
+            bytes[offset] = (byte)'X';
+            using var corrupt = new MemoryStream(bytes);
+            try
+            {
+                await BoardArchive.RestoreAsync(corrupt, board);
+                throw new InvalidOperationException("Corrupt scene name was restored");
+            }
+            catch (BoardArchiveException error) { Equal("errors.settingsFileFormat", error.ErrorKey); }
+            AssertUnchanged(before, board.Snapshot());
+            clock.Fire();
+            Equal(1, board.Snapshot().Scenes!.Current);
+        });
+
         await Run("Understated ZIP lengths cannot bypass the decompressed byte limit", async () =>
         {
             await RejectUnchangedAsync(WithManifestLength(CreateArchive(currentManifest,
                 compression: CompressionLevel.NoCompression), 16), "errors.settingsFileSize");
-            // .NET's deflate reader independently rejects an inconsistent uncompressed size.
+            // A truncated deflated entry is also invalid.
             await RejectUnchangedAsync(WithManifestLength(CreateArchive(currentManifest), 16), "errors.settingsFileFormat");
         });
 
@@ -464,7 +1056,7 @@ internal static class BoardArchiveTests
                 json => json["elements"]![0]!["width"] = -1,
                 json => json["elements"]![0]!["x"] = 9000,
                 json => json["elements"]![0]!["color"] = "#123456\n",
-                json => json["elements"]![0]!["scriptSpeed"] = 201,
+                json => json["elements"]![0]!["scriptSpeed"] = 301,
                 json => json["elements"]![0]!["clockHourFormat"] = 13,
                 json => json["elements"]![0]!["clockShowSeconds"] = "false"
             ];
@@ -638,6 +1230,7 @@ internal static class BoardArchiveTests
     {
         Equal(before.Revision, after.Revision);
         Equal(before.Canvas, after.Canvas);
+        Equal(before.Scenes, after.Scenes);
         Assert(before.Elements.SequenceEqual(after.Elements), "Existing elements changed");
     }
 

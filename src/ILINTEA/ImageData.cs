@@ -15,7 +15,7 @@ public record ImageData(byte[] Bytes, string ContentType)
             var contentType = codec.EncodedFormat switch
             {
                 SKEncodedImageFormat.Png when bytes.AsSpan().EndsWith(new byte[] { 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130 }) => "image/png",
-                SKEncodedImageFormat.Jpeg when bytes.AsSpan().EndsWith(new byte[] { 255, 217 }) => "image/jpeg",
+                SKEncodedImageFormat.Jpeg when HasJpegEndOfImage(bytes) => "image/jpeg",
                 SKEncodedImageFormat.Gif when bytes[^1] == 0x3b => "image/gif",
                 SKEncodedImageFormat.Webp when bytes.Length >= 12
                     && BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)) == bytes.Length - 8 => "image/webp",
@@ -44,5 +44,39 @@ public record ImageData(byte[] Bytes, string ContentType)
         {
             return null;
         }
+    }
+
+    // Walk the primary JPEG, skipping segment payloads and escaped bytes within scans.
+    private static bool HasJpegEndOfImage(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 2 || bytes[0] != 0xff || bytes[1] != 0xd8) return false;
+        bytes = bytes[2..];
+        var inScan = false;
+        var sawScan = false;
+
+        while (!bytes.IsEmpty)
+        {
+            var markerStart = inScan ? bytes.IndexOf((byte)0xff) : 0;
+            if (markerStart < 0 || bytes[markerStart] != 0xff) return false;
+            bytes = bytes[(markerStart + 1)..];
+            while (!bytes.IsEmpty && bytes[0] == 0xff) bytes = bytes[1..];
+            if (bytes.IsEmpty) return false;
+
+            var marker = bytes[0];
+            bytes = bytes[1..];
+            if (inScan && (marker == 0x00 || marker is >= 0xd0 and <= 0xd7)) continue;
+            if (marker == 0x01) continue; // TEM is a standalone marker.
+            if (marker == 0xd9) return sawScan;
+            if (marker < 0xc0 || marker is >= 0xd0 and <= 0xd8 || bytes.Length < 2)
+                return false;
+
+            var length = BinaryPrimitives.ReadUInt16BigEndian(bytes);
+            if (length < 2 || length > bytes.Length) return false;
+            bytes = bytes[length..];
+            inScan = marker == 0xda;
+            sawScan |= inScan;
+        }
+
+        return false;
     }
 }
